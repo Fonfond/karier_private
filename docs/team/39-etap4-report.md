@@ -44,3 +44,17 @@ Docker | `compose build` rc0, `up -d` rc0; api/db/web **healthy**; сайт 200;
 ## 6. Артефакты
 
 `docs/team/39a-universal-db.md`, `39b-universal-ui.md` (+17 скриншотов), `39c-universal-tests.md`, `39d-universal-acceptance.md` (+11 скриншотов); тесты `backend-v2/tests/test_universal_core.py`; UI: `ContainerTemplatesTab`, `LinkColors`, `SiteSettings` (по отчёту 39b).
+
+## 7. CI: найденный и исправленный регресс сидинга (после приёмки)
+
+Первый прогон CI на коммите `8c13ce0` уронил Backend на двух тестах:
+`GET /api/container-templates/bkru|substation` → **404**. Причина: на чистой БД миграция 0018 создаёт встроенные шаблоны только для уже существующих `asset_types`, а в CI порядок «миграции → сиды»; `seed_schema_blocks.py` таблицу `container_templates` не заполнял. Локально не воспроизводилось — в тестовой БД типы/шаблоны остались с прошлых прогонов.
+
+Исправление (`3043664`, без 0019 и без правки 0018):
+* идемпотентная `seed_builtin_equipment_templates()` — создаёт только незанятые коды `bkru`=6, `substation`=2×17, `ktp`=0+разъединитель; правки админа/переименования не перезаписывает;
+* вызывается из `seed_schema_blocks.py` и `seed_equipment_model.py`;
+* проверено на чистой scratch-БД: 20 шаблонов (17 блоков + 3 состава), API 200, instantiate 6/34/1; повторный сид — 0 дублей; `test_universal_core` + `test_stage2_equipment` — 28 passed; полный pytest — **249 passed, 3 skipped**.
+
+CI run **[47651658795](https://github.com/Fonfond/karier_private/actions/runs/47651658795)** на `3043664`: **Backend ✅ · Frontend ✅ · Migrations ✅**.
+
+Отчёты фикса: `39e-template-seed-fix.md`, `39f-template-seed-acceptance.md`.
