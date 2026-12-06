@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert, Badge, ConfirmDialog, Field } from '../ui'
 import { ApiError } from '../../lib/api'
 import type { AssetOut, CableRecord, ChildAsset, PowerPath } from '../../lib/gis'
 import { STATUS_COLOR, STATUS_LABEL, gisApi } from '../../lib/gis'
 import { cellKindTitle } from '../../lib/equipmentTemplates'
 import type { PowerStateUpdate } from '../../lib/power'
+import { useUiModules } from '../../lib/uiModules'
+import { assetCardTabKeys, moduleEnabled } from '../../lib/uiVisibility'
 import { StateControls } from './StateControls'
 import { PowerStateBadge } from './PowerStateBadge'
 import { DocumentsTab } from './DocumentsTab'
@@ -85,6 +87,7 @@ function isCableAsset(asset: AssetOut): boolean {
 }
 
 export function AssetSheet({ assetId, onOpenAsset, canManage, canSwitch, canManageDocs, onMove, onDeleted, onStateChanged }: Props) {
+  const { modules } = useUiModules()
   const [asset, setAsset] = useState<AssetOut | null>(null)
   const [path, setPath] = useState<PowerPath | null>(null)
   const [children, setChildren] = useState<ChildAsset[]>([])
@@ -107,6 +110,20 @@ export function AssetSheet({ assetId, onOpenAsset, canManage, canSwitch, canMana
   })
   const [showChildren, setShowChildren] = useState(false)
   const [showQr, setShowQr] = useState(false)
+
+  // Этап 5: вкладки «Фото/Документы/История» скрываются выключенными модулями,
+  // «ТО» — как раньше, только для типов с журналом обслуживания.
+  const visibleTabs = useMemo(() => {
+    const base: Array<{ key: Tab; label: string }> = [...TABS]
+    if (asset?.type.has_maintenance) base.push({ key: 'maintenance', label: 'ТО' })
+    if (!asset) return base
+    const keys = assetCardTabKeys(asset, modules)
+    return base.filter((item) => keys.includes(item.key))
+  }, [asset, modules])
+
+  useEffect(() => {
+    if (!visibleTabs.some((item) => item.key === tab)) setTab('passport')
+  }, [tab, visibleTabs])
 
   const load = useCallback(async () => {
     try {
@@ -259,7 +276,7 @@ export function AssetSheet({ assetId, onOpenAsset, canManage, canSwitch, canMana
       </div>
 
       <div className="-mx-1 flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface2/50 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {(asset?.type.has_maintenance ? [...TABS, { key: 'maintenance' as Tab, label: 'ТО' }] : TABS).map((item) => (
+        {visibleTabs.map((item) => (
           <button
             key={item.key}
             type="button"
@@ -293,7 +310,7 @@ export function AssetSheet({ assetId, onOpenAsset, canManage, canSwitch, canMana
             <InfoCell label="Портов" value={String(asset.ports.length)} />
           </div>
 
-          {cable || isCableAsset(asset) ? (
+          {moduleEnabled(modules, 'cables') && (cable || isCableAsset(asset)) ? (
             <div>
               <div className="mb-1 text-[12px] uppercase tracking-wide text-ink3">Кабельный учёт</div>
               <div className="grid grid-cols-2 gap-2 text-[13px]">

@@ -1,35 +1,53 @@
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
+import { useUiModules } from '../lib/uiModules'
+import { moduleEnabled } from '../lib/uiVisibility'
 
 interface Tab {
   to: string
   label: string
   icon: string
   match?: (path: string) => boolean
+  /** Модуль этапа 5, без которого вкладка скрыта. */
+  module?: string
 }
 
 const TABS: Tab[] = [
   { to: '/', label: 'Главная', icon: '🏠', match: (path) => path === '/' },
   { to: '/map', label: 'Карта', icon: '🗺', match: (path) => path === '/map' },
-  { to: '/map?view=schema', label: 'Схема', icon: '⚡', match: (path) => path.startsWith('/map/schema') },
-  { to: '/inspections', label: 'Обходы', icon: '📋', match: (path) => path.startsWith('/inspections') },
+  {
+    to: '/map?view=schema',
+    label: 'Схема',
+    icon: '⚡',
+    match: (path) => path.startsWith('/map/schema'),
+    module: 'schema',
+  },
+  {
+    to: '/inspections',
+    label: 'Обходы',
+    icon: '📋',
+    match: (path) => path.startsWith('/inspections'),
+    module: 'inspections',
+  },
 ]
 
-/** Нижняя навигация для телефона: 5 крупных целей в зоне большого пальца. */
+/** Нижняя навигация для телефона: крупные цели в зоне большого пальца. */
 export function BottomNav() {
   const { can } = useAuth()
+  const { modules } = useUiModules()
   const location = useLocation()
   const navigate = useNavigate()
   const [moreOpen, setMoreOpen] = useState(false)
 
   const isMap = location.pathname === '/map'
   const schemaView = new URLSearchParams(location.search).get('view') === 'schema'
+  const tabs = TABS.filter((tab) => !tab.module || moduleEnabled(modules, tab.module))
 
   const more = [
     { to: '/registry', label: 'Реестр', icon: '🗂' },
-    { to: '/cables', label: 'Кабели', icon: '〰' },
-    { to: '/defects', label: 'Дефекты', icon: '⚠️' },
+    moduleEnabled(modules, 'cables') ? { to: '/cables', label: 'Кабели', icon: '〰' } : null,
+    moduleEnabled(modules, 'defects') ? { to: '/defects', label: 'Дефекты', icon: '⚠️' } : null,
     can('settings.edit') ? { to: '/types', label: 'Типы', icon: '⚙️' } : null,
     can('employee.manage') ? { to: '/employees', label: 'Сотрудники', icon: '👷' } : null,
     can('audit.view') ? { to: '/audit', label: 'Журнал', icon: '📜' } : null,
@@ -68,8 +86,11 @@ export function BottomNav() {
         className="fixed inset-x-0 bottom-0 z-[1300] border-t border-line bg-surface1/98 backdrop-blur md:hidden"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)', height: 'var(--bottom-nav-bar)' }}
       >
-        <div className="grid grid-cols-5">
-          {TABS.map((tab) => {
+        <div
+          className="grid"
+          style={{ gridTemplateColumns: `repeat(${tabs.length + 1}, minmax(0, 1fr))` }}
+        >
+          {tabs.map((tab) => {
             const active =
               tab.label === 'Схема'
                 ? isMap && schemaView

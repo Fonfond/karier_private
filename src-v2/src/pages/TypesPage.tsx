@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert, Badge, Field, PageTitle } from '../components/ui'
+import { useAuth } from '../auth/AuthProvider'
 import { ApiError } from '../lib/api'
 import type { AssetType } from '../lib/gis'
 import { gisApi } from '../lib/gis'
@@ -7,6 +8,7 @@ import { parseCompositeTemplate } from '../lib/equipmentTemplates'
 import { ContainerTemplatesTab } from '../components/types/ContainerTemplatesTab'
 import { LinkColorsTab } from '../components/types/LinkColorsTab'
 import { SiteTab } from '../components/types/SiteTab'
+import { UiModulesTab } from '../components/types/UiModulesTab'
 
 const CATEGORIES = [
   { value: 'source', label: 'Источник питания' },
@@ -33,8 +35,11 @@ const TYPE_ICONS = [
   '💡', '🔻', '🪵', '📟', '🧰', '🔋', '🚧', '⛽', '🛠', '📡',
 ]
 
-/** Вкладки раздела «Типы» (этап 4: + шаблоны контейнеров, цвета связей, площадка). */
-type TabKey = 'types' | 'templates' | 'links' | 'site'
+/**
+ * Вкладки раздела «Типы» (этап 4: + шаблоны контейнеров, цвета связей, площадка;
+ * этап 5: + «Интерфейс и виджеты» — только для администратора).
+ */
+type TabKey = 'types' | 'templates' | 'links' | 'site' | 'ui'
 
 const TABS: Array<{ key: TabKey; label: string; title: string; subtitle: string }> = [
   {
@@ -64,6 +69,13 @@ const TABS: Array<{ key: TabKey; label: string; title: string; subtitle: string 
     title: 'Площадка',
     subtitle:
       'Название и тип площадки из API: шапка, навигация, дашборд, карта и схема берут их отсюда',
+  },
+  {
+    key: 'ui',
+    label: 'Интерфейс и виджеты',
+    title: 'Интерфейс и виджеты',
+    subtitle:
+      'Модульная конфигурация интерфейса площадки: меню, дашборд, фильтры карты и вкладки карточки объекта. Доступно только администратору',
   },
 ]
 
@@ -492,12 +504,21 @@ function Editor({
 }
 
 export function TypesPage() {
+  const { user } = useAuth()
+  // «Интерфейс и виджеты» повторяет серверное ограничение PUT /api/ui/config:
+  // только роль admin (require_admin), обычный settings.edit её не открывает.
+  const isAdmin = user?.role === 'admin'
+  const visibleTabs = useMemo(() => TABS.filter((item) => item.key !== 'ui' || isAdmin), [isAdmin])
   const [types, setTypes] = useState<AssetType[]>([])
   const [showArchived, setShowArchived] = useState(false)
   const [tab, setTab] = useState<TabKey>('types')
   const [draft, setDraft] = useState<Draft | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (tab === 'ui' && !isAdmin) setTab('types')
+  }, [tab, isAdmin])
 
   const load = useCallback(async () => {
     try {
@@ -598,7 +619,7 @@ export function TypesPage() {
     )
   }
 
-  const currentTab = TABS.find((item) => item.key === tab) ?? TABS[0]
+  const currentTab = visibleTabs.find((item) => item.key === tab) ?? visibleTabs[0]
 
   return (
     <div className="space-y-4">
@@ -622,7 +643,7 @@ export function TypesPage() {
       </div>
 
       <div role="tablist" aria-label="Разделы справочника" className="flex flex-wrap gap-1 rounded-xl border border-line bg-surface1 p-1">
-        {TABS.map((item) => (
+        {visibleTabs.map((item) => (
           <button
             key={item.key}
             type="button"
@@ -655,6 +676,7 @@ export function TypesPage() {
       {tab === 'templates' ? <ContainerTemplatesTab types={types} /> : null}
       {tab === 'links' ? <LinkColorsTab /> : null}
       {tab === 'site' ? <SiteTab /> : null}
+      {tab === 'ui' && isAdmin ? <UiModulesTab /> : null}
 
       {draft ? (
         <Editor

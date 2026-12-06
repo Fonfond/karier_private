@@ -55,6 +55,17 @@ class Site(Base, TimestampMixin):
     is_active = Column(Boolean, nullable=False, default=True)
     # настройки рамки и штампа однолинейной схемы
     schema_frame = Column(JSONB, nullable=False, default=dict)
+    #: Конфигурация модулей интерфейса (этап 5): ``{"lighting_masts": false, …}``.
+    #: Пустой объект = все модули включены (поведение по умолчанию для старых
+    #: данных и старого UI). Новые модули, добавленные в каталог позже, тоже
+    #: считаются включёнными, если в сохранённом объекте их нет.
+    ui_modules = Column(
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default="'{}'::jsonb",
+        comment="Модули интерфейса (этап 5): {} = все включены",
+    )
 
 
 #: Обратная совместимость: старый код импортирует ``Pit`` и пишет ``pit_id``.

@@ -6,6 +6,7 @@ import { ApiError } from '../lib/api'
 import type { DashboardSummary } from '../lib/dashboard'
 import { dashboardApi, openExport } from '../lib/dashboard'
 import { useInstallPrompt } from '../lib/useInstallPrompt'
+import { useModule } from '../lib/uiModules'
 import { siteTitle, siteTypePrepositional, useSite } from '../lib/site'
 
 const STATUS_LABEL: Record<string, string> = {
@@ -115,6 +116,11 @@ export function DashboardPage() {
   const { user, can } = useAuth()
   const { site } = useSite()
   const { canInstall, install } = useInstallPrompt()
+  // Этап 5: виджеты и карточки условны — скрываем то, что выключено на площадке.
+  const lightingOn = useModule('lighting_masts')
+  const cablesOn = useModule('cables')
+  const inspectionsOn = useModule('inspections')
+  const defectsOn = useModule('defects')
   const [data, setData] = useState<DashboardSummary | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -208,36 +214,42 @@ export function DashboardPage() {
           <div className="mt-1 text-[12px] text-ink2">Обесточено: {data.assets.deenergized}</div>
         </div>
 
-        <div className="card">
-          <div className="text-[11px] uppercase tracking-wide text-ink3">Обнаруженные дефекты</div>
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="text-[28px] font-semibold">{data.defects.open}</span>
-            {critical > 0 ? <Badge tone="bad">критичных: {critical}</Badge> : null}
+        {defectsOn ? (
+          <div className="card" data-testid="dashboard-defects-widget">
+            <div className="text-[11px] uppercase tracking-wide text-ink3">Обнаруженные дефекты</div>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="text-[28px] font-semibold">{data.defects.open}</span>
+              {critical > 0 ? <Badge tone="bad">критичных: {critical}</Badge> : null}
+            </div>
+            <div className="mt-1 text-[12px] text-ink2">Устранено за неделю: {data.defects.fixed_last_week}</div>
           </div>
-          <div className="mt-1 text-[12px] text-ink2">Устранено за неделю: {data.defects.fixed_last_week}</div>
-        </div>
+        ) : null}
 
-        <div className="card">
-          <div className="text-[11px] uppercase tracking-wide text-ink3">Обходы за неделю</div>
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="text-[28px] font-semibold text-accent">{data.inspections.week}</span>
-            <span className="text-[12px] text-ink3">проверок</span>
+        {inspectionsOn ? (
+          <div className="card" data-testid="dashboard-inspections-widget">
+            <div className="text-[11px] uppercase tracking-wide text-ink3">Обходы за неделю</div>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="text-[28px] font-semibold text-accent">{data.inspections.week}</span>
+              <span className="text-[12px] text-ink3">проверок</span>
+            </div>
+            <div className="mt-1 text-[12px] text-ink2">
+              Найдено дефектов: {data.inspections.week_defects} · отмечено объектов: {data.inspections.checked_items}
+            </div>
           </div>
-          <div className="mt-1 text-[12px] text-ink2">
-            Найдено дефектов: {data.inspections.week_defects} · отмечено объектов: {data.inspections.checked_items}
-          </div>
-        </div>
+        ) : null}
 
-        <div className="card">
-          <div className="text-[11px] uppercase tracking-wide text-ink3">Мачты Освещения Мобильные</div>
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="text-[28px] font-semibold text-warm">{data.mobile.length}</span>
-            <span className="text-[12px] text-ink3">мобильных</span>
+        {lightingOn ? (
+          <div className="card" data-testid="dashboard-lighting-widget">
+            <div className="text-[11px] uppercase tracking-wide text-ink3">Мачты Освещения Мобильные</div>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="text-[28px] font-semibold text-warm">{data.mobile.length}</span>
+              <span className="text-[12px] text-ink3">мобильных</span>
+            </div>
+            <div className="mt-1 text-[12px] text-ink2">
+              Без движения &gt; 14 дней: {staleMobile.length}
+            </div>
           </div>
-          <div className="mt-1 text-[12px] text-ink2">
-            Без движения &gt; 14 дней: {staleMobile.length}
-          </div>
-        </div>
+        ) : null}
       </div>
 
       <div className="grid gap-3 lg:grid-cols-2">
@@ -245,55 +257,69 @@ export function DashboardPage() {
           <h2 className="mb-3 text-[15px] font-semibold">Статусы оборудования</h2>
           <Donut data={statusData} />
         </div>
-        <div className="card">
-          <h2 className="mb-3 text-[15px] font-semibold">Открытые дефекты по критичности</h2>
-          {severityData.length ? <Bars data={severityData} /> : <p className="hint">Дефектов нет</p>}
-          <div className="mt-3 border-t border-line pt-3 text-[12px] text-ink3">
-            По категориям:{' '}
-            {Object.entries(data.defects.by_category)
-              .map(([category, value]) => `${category} — ${value}`)
-              .join(', ') || '—'}
+        {defectsOn ? (
+          <div className="card" data-testid="dashboard-severity-widget">
+            <h2 className="mb-3 text-[15px] font-semibold">Открытые дефекты по критичности</h2>
+            {severityData.length ? <Bars data={severityData} /> : <p className="hint">Дефектов нет</p>}
+            <div className="mt-3 border-t border-line pt-3 text-[12px] text-ink3">
+              По категориям:{' '}
+              {Object.entries(data.defects.by_category)
+                .map(([category, value]) => `${category} — ${value}`)
+                .join(', ') || '—'}
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {lightingOn ? (
+        <div className="card" data-testid="dashboard-mobile-widget">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-[15px] font-semibold">Мобильные объекты</h2>
+            <Link to="/registry" className="text-[12px] text-accent">
+              Весь реестр →
+            </Link>
+          </div>
+          <div className="space-y-2">
+            {data.mobile.map((item) => (
+              <div key={item.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-line px-3 py-2">
+                <span className="text-[14px]">🚚</span>
+                <Link to={`/asset/${item.id}`} className="min-w-0 flex-1 truncate text-[13px] hover:text-accent">
+                  {item.code} · {item.name}
+                </Link>
+                <span className="text-[12px] text-ink2">
+                  {item.moved_at
+                    ? `${new Date(item.moved_at).toLocaleDateString('ru-RU')} · ${item.days_since_move} дн. назад`
+                    : 'перемещений не было'}
+                </span>
+                {item.days_since_move === null || item.days_since_move > 14 ? (
+                  <Badge tone="warm">проверить</Badge>
+                ) : null}
+              </div>
+            ))}
+            {data.mobile.length === 0 ? <p className="hint">Мобильных объектов нет</p> : null}
           </div>
         </div>
-      </div>
+      ) : null}
 
-      <div className="card">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-[15px] font-semibold">Мобильные объекты</h2>
-          <Link to="/registry" className="text-[12px] text-accent">
-            Весь реестр →
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        {inspectionsOn ? (
+          <Link to="/inspections" className="card text-[13px] hover:border-accent/60">
+            📋 Мой обход
+            <div className="mt-1 text-[11px] text-ink3">отметки и фото офлайн</div>
           </Link>
-        </div>
-        <div className="space-y-2">
-          {data.mobile.map((item) => (
-            <div key={item.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-line px-3 py-2">
-              <span className="text-[14px]">🚚</span>
-              <Link to={`/asset/${item.id}`} className="min-w-0 flex-1 truncate text-[13px] hover:text-accent">
-                {item.code} · {item.name}
-              </Link>
-              <span className="text-[12px] text-ink2">
-                {item.moved_at
-                  ? `${new Date(item.moved_at).toLocaleDateString('ru-RU')} · ${item.days_since_move} дн. назад`
-                  : 'перемещений не было'}
-              </span>
-              {item.days_since_move === null || item.days_since_move > 14 ? (
-                <Badge tone="warm">проверить</Badge>
-              ) : null}
-            </div>
-          ))}
-          {data.mobile.length === 0 ? <p className="hint">Мобильных объектов нет</p> : null}
-        </div>
-      </div>
-
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        <Link to="/inspections" className="card text-[13px] hover:border-accent/60">
-          📋 Мой обход
-          <div className="mt-1 text-[11px] text-ink3">отметки и фото офлайн</div>
-        </Link>
-        <Link to="/defects" className="card text-[13px] hover:border-accent/60">
-          ⚠️ Дефекты
-          <div className="mt-1 text-[11px] text-ink3">закрытие с фото «после»</div>
-        </Link>
+        ) : null}
+        {defectsOn ? (
+          <Link to="/defects" className="card text-[13px] hover:border-accent/60">
+            ⚠️ Дефекты
+            <div className="mt-1 text-[11px] text-ink3">закрытие с фото «после»</div>
+          </Link>
+        ) : null}
+        {cablesOn ? (
+          <Link to="/cables" className="card text-[13px] hover:border-accent/60">
+            〰 Кабели
+            <div className="mt-1 text-[11px] text-ink3">учёт и запасы</div>
+          </Link>
+        ) : null}
         <Link to="/registry" className="card text-[13px] hover:border-accent/60">
           🗂 Реестр
           <div className="mt-1 text-[11px] text-ink3">таблица и выгрузка</div>

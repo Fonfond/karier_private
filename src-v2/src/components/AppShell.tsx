@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { useOutbox } from '../lib/useOutbox'
 import { usePresentation } from '../lib/usePresentation'
+import { useModule } from '../lib/uiModules'
 import { siteTitle, siteTypeLabel, useSite } from '../lib/site'
 import { Tour } from './Tour'
 import { BottomNav } from './BottomNav'
@@ -21,6 +22,11 @@ export function AppShell() {
   const isSchema = new URLSearchParams(location.search).get('view') === 'schema'
   const { pending, online, syncing } = useOutbox()
   const { presentation, togglePresentation } = usePresentation()
+  // Этап 5: пункты меню и переключатель «Схема» следуют за модулями площадки.
+  const schemaOn = useModule('schema')
+  const cablesOn = useModule('cables')
+  const inspectionsOn = useModule('inspections')
+  const defectsOn = useModule('defects')
   // Название и тип площадки — из API (`GET /api/site`), без жёстко зашитого названия.
   const { site } = useSite()
   const [scanOpen, setScanOpen] = useState(false)
@@ -65,7 +71,7 @@ export function AppShell() {
           {/* 38a: на телефоне переключатель Карта/Схема сжат в шапку — отдельная
               строка фильтров на холсте больше не нужна. На десктопе он остаётся
               в панели над картой/схемой (md:hidden). */}
-          {isMap ? (
+          {isMap && schemaOn ? (
             <div
               className="flex shrink-0 items-center rounded-full border border-line bg-bg/85 p-0.5 md:hidden"
               role="group"
@@ -101,18 +107,24 @@ export function AppShell() {
             <NavLink to="/map" className={link} data-tour="map">
               Карта
             </NavLink>
-            <NavLink to="/cables" className={link}>
-              Кабели
-            </NavLink>
+            {cablesOn ? (
+              <NavLink to="/cables" className={link}>
+                Кабели
+              </NavLink>
+            ) : null}
             <NavLink to="/registry" className={link}>
               Реестр
             </NavLink>
-            <NavLink to="/inspections" className={link} data-tour="inspections">
-              Обход
-            </NavLink>
-            <NavLink to="/defects" className={link}>
-              Дефекты
-            </NavLink>
+            {inspectionsOn ? (
+              <NavLink to="/inspections" className={link} data-tour="inspections">
+                Обход
+              </NavLink>
+            ) : null}
+            {defectsOn ? (
+              <NavLink to="/defects" className={link}>
+                Дефекты
+              </NavLink>
+            ) : null}
             {can('settings.edit') && (
               <NavLink to="/types" className={link}>
                 Типы

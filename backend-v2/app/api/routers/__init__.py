@@ -17,6 +17,7 @@ from app.api.routers import (
     reports,
     schema_blocks,
     sync,
+    ui_config,
 )
 
 __all__ = [
@@ -36,4 +37,5 @@ __all__ = [
     "reports",
     "schema_blocks",
     "sync",
+    "ui_config",
 ]

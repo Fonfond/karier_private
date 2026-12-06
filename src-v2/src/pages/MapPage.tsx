@@ -15,6 +15,9 @@ import { syncOutbox } from '../lib/sync'
 import { syncApi } from '../lib/syncApi'
 import { siteTitle, siteTypeLabel, useSite } from '../lib/site'
 import { LINK_KINDS, linkKindColor, linkKindOf, useLinkKindColors } from '../lib/linkKinds'
+import { useModule } from '../lib/uiModules'
+import type { MapCategoryOption } from '../lib/uiVisibility'
+import { assetMatchesMapCategory, visibleMapCategories } from '../lib/uiVisibility'
 
 // Схема нужна реже карты: грузим React Flow отдельным чанком
 const SchemaView = lazy(() =>
@@ -22,14 +25,6 @@ const SchemaView = lazy(() =>
 )
 
 type View = 'map' | 'schema'
-
-const CATEGORIES: Array<{ key: string | null; label: string }> = [
-  { key: null, label: 'Все' },
-  { key: 'source', label: 'Источники' },
-  { key: 'equipment', label: 'Оборудование' },
-  { key: 'mobile', label: 'Мобильные' },
-  { key: 'lighting', label: 'Освещение' },
-]
 
 interface PortChoice {
   assetId: string
@@ -41,6 +36,14 @@ interface PortChoice {
 export function MapPage() {
   const { can } = useAuth()
   const { site } = useSite()
+  // Этап 5: фильтры освещения/линий и переключатель «Схема» зависят от модулей.
+  const lightingOn = useModule('lighting_masts')
+  const linesOn = useModule('lines')
+  const schemaOn = useModule('schema')
+  const mapCategories = useMemo(
+    () => visibleMapCategories({ lighting_masts: lightingOn, lines: linesOn }),
+    [lightingOn, linesOn],
+  )
   // Этап 4: цвета сред связи — те же, что на схеме и в легендах.
   const { colors: linkColors } = useLinkKindColors()
   const navigate = useNavigate()
@@ -212,8 +215,15 @@ export function MapPage() {
   const filtered = useMemo(() => {
     const visible = assets.filter((asset) => !asset.grouped)
     if (!category) return visible
-    return visible.filter((asset) => asset.type.category === category)
-  }, [assets, category])
+    const option: MapCategoryOption | null =
+      mapCategories.find((item) => item.key === category) ?? null
+    return visible.filter((asset) => assetMatchesMapCategory(asset.type.category, option))
+  }, [assets, category, mapCategories])
+
+  // Если выбранный фильтр скрылся вместе с модулем — возвращаемся к «Все».
+  useEffect(() => {
+    if (category && !mapCategories.some((item) => item.key === category)) setCategory(null)
+  }, [category, mapCategories])
 
   /**
    * Статусы ячеек для блоков схемы. Граф отдаёт состав блока без статуса, а реестр
@@ -829,14 +839,16 @@ export function MapPage() {
             >
               Карта
             </button>
-            <button
-              type="button"
-              data-tour="schema"
-              onClick={() => { setView('schema'); setSearchParams({ view: 'schema' }, { replace: true }) }}
-              className={`rounded-full px-3 py-1.5 text-[12px] ${view === 'schema' ? 'bg-accent text-[#08131F]' : 'text-ink2'}`}
-            >
-              Схема
-            </button>
+            {schemaOn ? (
+              <button
+                type="button"
+                data-tour="schema"
+                onClick={() => { setView('schema'); setSearchParams({ view: 'schema' }, { replace: true }) }}
+                className={`rounded-full px-3 py-1.5 text-[12px] ${view === 'schema' ? 'bg-accent text-[#08131F]' : 'text-ink2'}`}
+              >
+                Схема
+              </button>
+            ) : null}
             {can('settings.edit') ? (
               <button
                 type="button"
@@ -850,7 +862,7 @@ export function MapPage() {
 
           {view === 'map' ? (
             <div className="flex max-w-full gap-1 overflow-x-auto rounded-full border border-line bg-bg/85 p-1 backdrop-blur [scrollbar-width:none]">
-              {CATEGORIES.map((item) => (
+              {mapCategories.map((item) => (
                 <button
                   key={item.label}
                   type="button"

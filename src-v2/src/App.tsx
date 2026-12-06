@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { AppShell } from './components/AppShell'
+import { RequireModule, RequireSchemaView } from './components/ModuleGate'
 import { useAuth } from './auth/AuthProvider'
 import { RequireAuth, RequirePermission } from './auth/guards'
 import { AssetDeepLink } from './pages/AssetDeepLink'
@@ -39,12 +40,40 @@ export default function App() {
         }
       >
         <Route path="/" element={<DashboardPage />} />
-        <Route path="/map" element={<MapPage />} />
+        <Route
+          path="/map"
+          element={
+            <RequireSchemaView>
+              <MapPage />
+            </RequireSchemaView>
+          }
+        />
         <Route path="/asset/:id" element={<AssetDeepLink />} />
         <Route path="/registry" element={<RegistryPage />} />
-        <Route path="/cables" element={<CablesPage />} />
-        <Route path="/inspections" element={<InspectionPage />} />
-        <Route path="/defects" element={<DefectsPage />} />
+        <Route
+          path="/cables"
+          element={
+            <RequireModule module="cables">
+              <CablesPage />
+            </RequireModule>
+          }
+        />
+        <Route
+          path="/inspections"
+          element={
+            <RequireModule module="inspections">
+              <InspectionPage />
+            </RequireModule>
+          }
+        />
+        <Route
+          path="/defects"
+          element={
+            <RequireModule module="defects">
+              <DefectsPage />
+            </RequireModule>
+          }
+        />
         <Route path="/sync" element={<SyncPage />} />
         <Route path="/status" element={<HomePage />} />
         <Route path="/profile" element={<ProfilePage />} />

@@ -31,6 +31,7 @@ from app.api.routers import (
     reports,
     schema_blocks,
     sync,
+    ui_config,
 )
 from app.core.config import settings
 from app.core.errors import ApiError, api_error_handler, problem_response
@@ -223,6 +224,7 @@ app.include_router(sync.router, prefix=api)
 app.include_router(reports.router, prefix=api)
 app.include_router(schema_blocks.router, prefix=api)
 app.include_router(container_templates.router, prefix=api)
+app.include_router(ui_config.router, prefix=api)
 
 
 @app.get("/", tags=["health"])
