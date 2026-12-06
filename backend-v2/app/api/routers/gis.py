@@ -55,6 +55,9 @@ from app.schemas.gis import (
     SchemaFrameOut,
     SchemaLayoutIn,
     SchemaLayoutOut,
+    SiteListOut,
+    SiteOut,
+    SiteUpdate,
     SnapshotCreate,
     SnapshotListOut,
     SnapshotOut,
@@ -77,6 +80,44 @@ from app.services import schema_snapshots as snapshots_service
 from app.services import topology
 
 router = APIRouter(tags=["gis"])
+
+
+# --- площадки (этап 4: sites вместо pits) ----------------------------------
+
+@router.get("/site", response_model=SiteOut, summary="Текущая площадка (карьер/завод/цех)")
+def get_site(
+    _: Employee = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> SiteOut:
+    """Новый универсальный путь. Старые ответы объектов по-прежнему содержат pit_id."""
+    return gis.site_out(gis.get_site(db))
+
+
+@router.get("/sites", response_model=SiteListOut, summary="Список площадок")
+def list_sites(
+    include_inactive: bool = Query(default=False, description="Показать и архивные площадки"),
+    _: Employee = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> SiteListOut:
+    return gis.sites_out(db, include_inactive=include_inactive)
+
+
+@router.patch("/site", response_model=SiteOut, summary="Изменить площадку (админ)")
+def patch_site(
+    payload: SiteUpdate,
+    admin: Employee = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> SiteOut:
+    site = gis.get_site(db)
+    updated = gis.update_site(db, site, payload)
+    audit.add(
+        "site.updated",
+        entity="site",
+        entity_id=updated.id,
+        detail=f"Изменена площадка {updated.code}: {updated.name} ({updated.site_type})",
+        payload={"site_type": updated.site_type, "name": updated.name},
+    )
+    return gis.site_out(updated)
 
 
 # --- типы объектов ---------------------------------------------------------
@@ -507,12 +548,17 @@ def list_links(
     asset_id: uuidlib.UUID | None = Query(default=None),
     state: str | None = Query(default=None, max_length=16),
     link_type: str | None = Query(default=None, max_length=16),
+    link_kind: str | None = Query(
+        default=None,
+        pattern="^(cable|pipe|air|signal|other)$",
+        description="Универсальный вид связи (этап 4)",
+    ),
     _: Employee = Depends(current_user),
     db: Session = Depends(get_db),
 ) -> LinkListOut:
     pit = gis.get_pit(db)
     rows = links_service.list_links(
-        db, pit.id, asset_id=asset_id, state=state, link_type=link_type
+        db, pit.id, asset_id=asset_id, state=state, link_type=link_type, link_kind=link_kind
     )
     return LinkListOut(items=[links_service.link_out(link) for link in rows], total=len(rows))
 

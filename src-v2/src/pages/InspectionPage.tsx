@@ -252,7 +252,7 @@ export function InspectionPage() {
         <div className="card space-y-3">
           <div className="text-[15px] font-semibold">Обход не начат</div>
           <p className="hint">
-            Будет создан обход по всем объектам карьера, кроме ячеек распределительных устройств.
+            Будет создан обход по всем объектам площадки, кроме ячеек распределительных устройств.
             Работает и без интернета.
           </p>
           <button type="button" className="btn-primary px-5" onClick={() => void startInspection()}>

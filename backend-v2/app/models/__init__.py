@@ -19,14 +19,16 @@ from app.models.gis import (
     AssetPort,
     AssetType,
     AssetTypeField,
+    ContainerTemplate,
     MapLayer,
     Pit,
     SchemaBlock,
     SchemaSnapshot,
+    Site,
 )
 from app.models.ops import MaintenanceEntry, Defect, Inspection, InspectionItem, Media
 from app.models.sync import AssetMove, ChangeLog, Conflict, SyncOp
-from app.models.topology import Line, Link, SwitchingOp
+from app.models.topology import LINK_KINDS, Line, Link, SwitchingOp
 
 __all__ = [
     "Base",
@@ -41,6 +43,8 @@ __all__ = [
     "Role",
     "role_permissions",
     "Pit",
+    "Site",
+    "ContainerTemplate",
     "SchemaBlock",
     "SchemaSnapshot",
     "MapLayer",
@@ -50,6 +54,7 @@ __all__ = [
     "AssetPort",
     "Line",
     "Link",
+    "LINK_KINDS",
     "SwitchingOp",
     "Document",
     "MaintenanceEntry",

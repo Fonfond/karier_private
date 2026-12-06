@@ -257,6 +257,8 @@ export interface GraphEdge {
   to_asset_id: string
   label: string
   link_type: string
+  /** Универсальный вид связи этапа 4 (cable/pipe/air/signal/other, аддитивно). */
+  link_kind?: string | null
   state: string
   feed_role: string
   cable_mark: string | null
@@ -320,6 +322,8 @@ export interface LinkOut {
   from_port: { id: string; code: string; name: string; kind: string; voltage_kv: number | null }
   to_port: { id: string; code: string; name: string; kind: string; voltage_kv: number | null }
   link_type: string
+  /** Универсальный вид связи (этап 4): кабель/труба/воздуховод/сигнал/прочее. */
+  link_kind?: string | null
   feed_role: string
   state: string
   cable_mark: string | null
@@ -658,6 +662,7 @@ export const gisApi = {
     from_port_id: string
     to_port_id: string
     link_type?: string
+    link_kind?: string
     feed_role?: string
     state?: string
     line_id?: string | null

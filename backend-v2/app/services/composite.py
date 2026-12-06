@@ -176,9 +176,19 @@ def _compose(
     cells_per_section: int | None = None,
     code: str | None = None,
     schema_placement: bool = False,
+    template_json: Any | None = None,
 ) -> dict[str, Any]:
-    """Создать блок, ячейки и разъединитель одной транзакцией."""
-    parsed = effective_template(asset_type)
+    """Создать блок, ячейки и разъединитель одной транзакцией.
+
+    ``template_json`` (этап 4) — состав из ``gis.container_templates``: если он
+    передан, используется вместо ``asset_type.composite_template``. Так
+    универсальный конструктор шаблонов управляет составом, а не только типом.
+    """
+    parsed = (
+        templates.parse_template(template_json)
+        if template_json is not None
+        else effective_template(asset_type)
+    )
     if parsed.empty:
         raise conflict("В типе не задан состав (ячейки)", "composite.empty_template")
 
@@ -279,10 +289,16 @@ def compose(
     y: float,
     cells_per_section: int | None = None,
     code: str | None = None,
+    template_json: Any | None = None,
 ) -> dict[str, Any]:
-    """Этап 2: атомарно создать блок + ячейки (+ разъединитель КТП) на схеме."""
+    """Этап 2: атомарно создать блок + ячейки (+ разъединитель КТП) на схеме.
+
+    Этап 4: ``template_json`` позволяет поставить состав из
+    ``gis.container_templates`` (универсальный конструктор) вместо шаблона типа.
+    Без него поведение прежнее.
+    """
     asset_type = gis.get_type(db, type_code)
-    if not asset_type.is_composite:
+    if template_json is None and not asset_type.is_composite:
         # Тип ещё не размечен как комплектный (старые данные) — но профиль
         # БКРУ/ПС/КТП известен: разрешаем, иначе мастер этапа 2 бесполезен.
         profile = templates.profile_for_type(
@@ -300,6 +316,7 @@ def compose(
         cells_per_section=cells_per_section,
         code=code,
         schema_placement=True,
+        template_json=template_json,
     )
     parent = result["parent"]
     children = list(result["cells"])

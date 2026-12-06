@@ -27,6 +27,11 @@ from app.models.base import Base, TimestampMixin
 from app.models.gis import SCHEMA, SchemaSnapshot
 
 
+#: Универсальные виды связей этапа 4. ``other`` — совместимый «прочий» вид для
+#: старых link_type (internal и любые будущие), чтобы CHECK не ломал старый код.
+LINK_KINDS = ("cable", "pipe", "air", "signal", "other")
+
+
 class Line(Base, TimestampMixin):
     """Логическая электрическая линия (фидер): «ф.21К», «ВЛ-6 кВ №4»."""
 
@@ -41,7 +46,7 @@ class Line(Base, TimestampMixin):
     )
 
     id = Column(Uuid, primary_key=True, default=uuid.uuid4)
-    pit_id = Column(Uuid, ForeignKey(f"{SCHEMA}.pits.id", ondelete="CASCADE"), nullable=False)
+    pit_id = Column(Uuid, ForeignKey(f"{SCHEMA}.sites.id", ondelete="CASCADE"), nullable=False)
     code = Column(String(64), nullable=False)
     name = Column(String(255), nullable=False)
     kind = Column(String(16), nullable=False, default="cable")
@@ -71,9 +76,15 @@ class Link(Base, TimestampMixin):
         ),
         CheckConstraint("feed_role in ('main','reserve','backup')", name="ck_links_feed_role"),
         CheckConstraint("state in ('connected','open','grounded')", name="ck_links_state"),
+        # этап 4: универсальный вид связи (кабель, труба, воздуховод, сигнал)
+        CheckConstraint(
+            "link_kind in ('cable','pipe','air','signal','other')",
+            name="ck_links_link_kind",
+        ),
         Index("ix_links_from", "from_port_id"),
         Index("ix_links_to", "to_port_id"),
         Index("ix_links_line", "line_id"),
+        Index("ix_links_kind", "link_kind"),
         # кабельный учёт этапа 2: связь ссылается на кабель-объект из реестра
         Index("ix_links_cable_asset", "cable_asset_id"),
         Index(
@@ -87,7 +98,7 @@ class Link(Base, TimestampMixin):
     )
 
     id = Column(Uuid, primary_key=True, default=uuid.uuid4)
-    pit_id = Column(Uuid, ForeignKey(f"{SCHEMA}.pits.id", ondelete="CASCADE"), nullable=False)
+    pit_id = Column(Uuid, ForeignKey(f"{SCHEMA}.sites.id", ondelete="CASCADE"), nullable=False)
     from_port_id = Column(
         Uuid, ForeignKey(f"{SCHEMA}.asset_ports.id", ondelete="CASCADE"), nullable=False
     )
@@ -103,6 +114,11 @@ class Link(Base, TimestampMixin):
     )
 
     link_type = Column(String(16), nullable=False, default="cable")
+    #: универсальный вид связи этапа 4: cable | pipe | air | signal | other.
+    #: link_type остаётся для старых клиентов/отчётов (кабель/ВЛ/шина/перемычка).
+    link_kind = Column(
+        String(16), nullable=False, default="cable", server_default="cable"
+    )
     feed_role = Column(String(16), nullable=False, default="main")
     state = Column(String(16), nullable=False, default="connected")
 
@@ -141,7 +157,7 @@ class SwitchingOp(Base):
     )
 
     id = Column(Uuid, primary_key=True, default=uuid.uuid4)
-    pit_id = Column(Uuid, ForeignKey(f"{SCHEMA}.pits.id", ondelete="CASCADE"), nullable=False)
+    pit_id = Column(Uuid, ForeignKey(f"{SCHEMA}.sites.id", ondelete="CASCADE"), nullable=False)
     asset_id = Column(Uuid, ForeignKey(f"{SCHEMA}.assets.id", ondelete="CASCADE"), nullable=False)
     action = Column(String(32), nullable=False)  # status_on|status_off|ground_on|ground_off
     from_state = Column(String(32))

@@ -17,6 +17,7 @@ from app.api.routers import (
     audit,
     auth,
     cables,
+    container_templates,
     defects,
     documents,
     employees,
@@ -221,6 +222,7 @@ app.include_router(moves.router, prefix=api)
 app.include_router(sync.router, prefix=api)
 app.include_router(reports.router, prefix=api)
 app.include_router(schema_blocks.router, prefix=api)
+app.include_router(container_templates.router, prefix=api)
 
 
 @app.get("/", tags=["health"])

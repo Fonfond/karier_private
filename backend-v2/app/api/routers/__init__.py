@@ -3,6 +3,7 @@
 from app.api.routers import (
     audit,
     auth,
+    container_templates,
     defects,
     documents,
     employees,
@@ -21,6 +22,7 @@ from app.api.routers import (
 __all__ = [
     "audit",
     "auth",
+    "container_templates",
     "defects",
     "documents",
     "employees",

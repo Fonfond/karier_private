@@ -6,6 +6,7 @@ import type { GraphEdge } from '../../lib/gis'
 import type { AssetBrief, MapLayer } from '../../lib/gis'
 import { layerImageObjectUrl } from '../../lib/gis'
 import { powerStateOf } from '../../lib/power'
+import { linkKindColor, linkKindOf, useLinkKindColors } from '../../lib/linkKinds'
 
 interface MapViewProps {
   layer: MapLayer
@@ -117,6 +118,8 @@ export function MapView({
     [layer.bounds[0][0], layer.bounds[0][1]],
     [layer.bounds[1][0], layer.bounds[1][1]],
   )
+  // Этап 4: цвет линии — по среде связи (link_kind), настраивается админом.
+  const { colors: linkColors } = useLinkKindColors()
   const historyPoints: Array<[number, number]> = (history ?? []).map((point) => [point.y, point.x])
 
   // Подложка защищена авторизацией (S-5): тянем её с Bearer и держим blob-URL,
@@ -195,16 +198,16 @@ export function MapView({
         const from = positions[link.from_asset_id]
         const to = positions[link.to_asset_id]
         if (!from || !to) return null
-        const color = link.link_type === 'jumper' ? '#A56BFF' : link.link_type === 'overhead' ? '#4C9AFF' : '#7BD88F'
+        const open = link.state !== 'connected'
         return (
           <Polyline
             key={link.id}
             positions={[from, to]}
             pathOptions={{
-              color,
+              color: linkKindColor(linkKindOf(link), linkColors),
               weight: 3,
-              opacity: 0.9,
-              dashArray: link.state === 'connected' ? undefined : '8 6',
+              opacity: open ? 0.55 : 0.9,
+              dashArray: open ? '8 6' : undefined,
             }}
             eventHandlers={{ click: () => onLinkClick?.(link.id) }}
           />
@@ -276,7 +279,7 @@ function MobileMapControls({ bounds }: { bounds: L.LatLngBounds }) {
         className={`pointer-events-auto ${button} text-[18px]`}
         aria-label="Центрировать карту"
         onClick={() => map.fitBounds(bounds, { animate: true })}
-        title="Центр карьера"
+        title="Центр площадки"
       >
         ⌖
       </button>

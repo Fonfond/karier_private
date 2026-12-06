@@ -76,7 +76,9 @@ KNOWN_REMOVED_TABLE_COMMENTS = {
     "gis.lines",
     "gis.links",
     "gis.map_layers",
-    "gis.pits",
+    # 0018_universal_core: gis.pits переименована в gis.sites, комментарий таблицы
+    # переехал вместе с ней; gis.pits теперь представление и в модели не описано.
+    "gis.sites",
     "gis.schema_blocks",
     "gis.switching_ops",
     "ops.change_log",

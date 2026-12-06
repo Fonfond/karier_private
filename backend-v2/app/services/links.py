@@ -20,6 +20,21 @@ from app.schemas.gis import (
 )
 from app.services import audit, topology
 
+#: Соответствие старого ``link_type`` универсальному ``link_kind`` (этап 4).
+#: Кабельные виды (кабель, перемычка, шина, ВЛ) → cable; всё остальное → other.
+LINK_KIND_BY_TYPE: dict[str, str] = {
+    "cable": "cable",
+    "jumper": "cable",
+    "busbar": "cable",
+    "overhead": "cable",
+}
+
+
+def derive_link_kind(link_type: str | None) -> str:
+    """Вывести link_kind из старого link_type (backfill и умолчание API)."""
+    normalized = (link_type or "").strip().lower()
+    return LINK_KIND_BY_TYPE.get(normalized, "other")
+
 
 def _asset_ref(port: AssetPort) -> AssetRefOut:
     asset = port.asset
@@ -86,6 +101,7 @@ def link_out(link: Link, warnings: list[str] | None = None) -> LinkOut:
         from_port=_port_ref(link.from_port),
         to_port=_port_ref(link.to_port),
         link_type=link.link_type,
+        link_kind=link.link_kind or derive_link_kind(link.link_type),
         feed_role=link.feed_role,
         state=link.state,
         cable_mark=link.cable_mark,
@@ -114,12 +130,15 @@ def list_links(
     asset_id: uuid.UUID | None = None,
     state: str | None = None,
     link_type: str | None = None,
+    link_kind: str | None = None,
 ) -> list[Link]:
     stmt = select(Link).where(Link.pit_id == pit_id, Link.deleted_at.is_(None))
     if state:
         stmt = stmt.where(Link.state == state)
     if link_type:
         stmt = stmt.where(Link.link_type == link_type)
+    if link_kind:
+        stmt = stmt.where(Link.link_kind == link_kind)
     if asset_id is not None:
         from sqlalchemy import or_
 
@@ -189,9 +208,23 @@ def ensure_ports_linkable(
 
 # --- изменение ------------------------------------------------------------
 
-def create_link(db: Session, pit_id: uuid.UUID, payload: LinkCreate, *, actor) -> LinkOut:
+def create_link(
+    db: Session,
+    pit_id: uuid.UUID,
+    payload: LinkCreate,
+    *,
+    actor,
+    commit: bool = True,
+) -> LinkOut:
+    """Создать связь. ``commit=False`` — для атомарных составных операций.
+
+    Этап 4: ``link_kind`` — универсальный вид связи. Если клиент его не передал,
+    значение выводится из старого ``link_type``, поэтому прежние вызовы API не
+    меняют поведение, а ответ получает дополнительное поле.
+    """
     from_port = _get_port(db, payload.from_port_id, pit_id=pit_id)
     to_port = _get_port(db, payload.to_port_id, pit_id=pit_id)
+    link_kind = payload.link_kind or derive_link_kind(payload.link_type)
 
     warnings = topology.validate_new_link(
         db,
@@ -199,6 +232,7 @@ def create_link(db: Session, pit_id: uuid.UUID, payload: LinkCreate, *, actor) -
         to_port=to_port,
         link_type=payload.link_type,
         feed_role=payload.feed_role,
+        link_kind=link_kind,
     )
 
     if payload.line_id is not None:
@@ -213,6 +247,7 @@ def create_link(db: Session, pit_id: uuid.UUID, payload: LinkCreate, *, actor) -
         to_port_id=payload.to_port_id,
         line_id=payload.line_id,
         link_type=payload.link_type,
+        link_kind=link_kind,
         feed_role=payload.feed_role,
         state=payload.state,
         cable_mark=payload.cable_mark,
@@ -230,8 +265,11 @@ def create_link(db: Session, pit_id: uuid.UUID, payload: LinkCreate, *, actor) -
         version=1,
     )
     db.add(link)
-    db.commit()
-    db.refresh(link)
+    if commit:
+        db.commit()
+        db.refresh(link)
+    else:
+        db.flush()
 
     audit.add(
         "link.created",
@@ -239,9 +277,14 @@ def create_link(db: Session, pit_id: uuid.UUID, payload: LinkCreate, *, actor) -
         entity_id=link.id,
         detail=(
             f"Связь {from_port.asset.code}:{from_port.code} → "
-            f"{to_port.asset.code}:{to_port.code} ({payload.link_type}, {payload.feed_role})"
+            f"{to_port.asset.code}:{to_port.code} "
+            f"({payload.link_type}/{link_kind}, {payload.feed_role})"
         ),
-        payload={"from_port_id": str(from_port.id), "to_port_id": str(to_port.id)},
+        payload={
+            "from_port_id": str(from_port.id),
+            "to_port_id": str(to_port.id),
+            "link_kind": link_kind,
+        },
     )
     return link_out(link, warnings)
 
@@ -254,6 +297,12 @@ def update_link(db: Session, link: Link, payload: LinkUpdate, *, actor) -> LinkO
 
     data = payload.model_dump(exclude_unset=True)
     data.pop("expected_version", None)
+    # Явный null не должен обнулять NOT NULL-колонку; смена link_type без
+    # link_kind пересчитывает универсальный вид связи.
+    if data.get("link_kind") is None:
+        data.pop("link_kind", None)
+    if "link_type" in data and "link_kind" not in data:
+        data["link_kind"] = derive_link_kind(data["link_type"])
 
     if "state" in data and data["state"] is not None:
         audit.add(

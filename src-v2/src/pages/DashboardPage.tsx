@@ -6,6 +6,7 @@ import { ApiError } from '../lib/api'
 import type { DashboardSummary } from '../lib/dashboard'
 import { dashboardApi, openExport } from '../lib/dashboard'
 import { useInstallPrompt } from '../lib/useInstallPrompt'
+import { siteTitle, siteTypePrepositional, useSite } from '../lib/site'
 
 const STATUS_LABEL: Record<string, string> = {
   on: 'под напряжением',
@@ -112,6 +113,7 @@ function Bars({ data }: { data: Array<{ label: string; value: number; color: str
 
 export function DashboardPage() {
   const { user, can } = useAuth()
+  const { site } = useSite()
   const { canInstall, install } = useInstallPrompt()
   const [data, setData] = useState<DashboardSummary | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -174,7 +176,7 @@ export function DashboardPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <PageTitle
           title={`Здравствуйте, ${user?.full_name?.split(' ')[0] ?? 'коллега'}`}
-          subtitle={`Сводка по карьеру на ${new Date(data.generated_at).toLocaleString('ru-RU', {
+          subtitle={`Сводка по ${siteTypePrepositional(site?.site_type)} «${siteTitle(site)}» на ${new Date(data.generated_at).toLocaleString('ru-RU', {
             dateStyle: 'short',
             timeStyle: 'short',
           })}`}

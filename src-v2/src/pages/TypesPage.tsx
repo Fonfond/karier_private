@@ -4,6 +4,9 @@ import { ApiError } from '../lib/api'
 import type { AssetType } from '../lib/gis'
 import { gisApi } from '../lib/gis'
 import { parseCompositeTemplate } from '../lib/equipmentTemplates'
+import { ContainerTemplatesTab } from '../components/types/ContainerTemplatesTab'
+import { LinkColorsTab } from '../components/types/LinkColorsTab'
+import { SiteTab } from '../components/types/SiteTab'
 
 const CATEGORIES = [
   { value: 'source', label: 'Источник питания' },
@@ -28,6 +31,40 @@ const ATTR_OPTIONS: Array<{ key: string; label: string; type: string }> = [
 const TYPE_ICONS = [
   '🏭', '🔌', '⚡', '🔧', '▭', '⏚', '🔁', '🏗', '⛏', '🚜',
   '💡', '🔻', '🪵', '📟', '🧰', '🔋', '🚧', '⛽', '🛠', '📡',
+]
+
+/** Вкладки раздела «Типы» (этап 4: + шаблоны контейнеров, цвета связей, площадка). */
+type TabKey = 'types' | 'templates' | 'links' | 'site'
+
+const TABS: Array<{ key: TabKey; label: string; title: string; subtitle: string }> = [
+  {
+    key: 'types',
+    label: 'Типы',
+    title: 'Справочник типов',
+    subtitle:
+      'Категории → типы → подтипы. Иконка, цвет, шаблон портов и атрибуты задаются здесь и сразу доступны в реестре',
+  },
+  {
+    key: 'templates',
+    label: 'Шаблоны контейнеров',
+    title: 'Шаблоны контейнеров',
+    subtitle:
+      'Конструктор: имя, иконка, родительский объект и дочерние элементы (тип + количество). Блок схемы сразу доступен в библиотеке, состав оборудования ставится по шаблону',
+  },
+  {
+    key: 'links',
+    label: 'Цвета связей',
+    title: 'Цвета связей',
+    subtitle:
+      'Цвет каждой среды связи (кабель/труба/воздуховод/сигнал/прочее) на схеме, карте и в легендах',
+  },
+  {
+    key: 'site',
+    label: 'Площадка',
+    title: 'Площадка',
+    subtitle:
+      'Название и тип площадки из API: шапка, навигация, дашборд, карта и схема берут их отсюда',
+  },
 ]
 
 const SCHEMA_SYMBOLS = [
@@ -273,9 +310,9 @@ function Editor({
               </label>
               {form.templateV2 ? (
                 <p className="rounded border border-line bg-surface2/60 px-2 py-1 text-[11px] text-ink3">
-                  Состав задан шаблоном этапа 2 (БКРУ — 6 ячеек, ПС 35/6 — по 17 на секцию, КТП —
-                  вводной разъединитель). Форма его не перезаписывает; создание — в редакторе схемы,
-                  кнопка «По шаблону».
+                  Состав задан шаблоном контейнера (секции и ячейки). Форма его не перезаписывает;
+                  создание — в редакторе схемы, кнопка «По шаблону», а свой шаблон можно собрать
+                  во вкладке «Шаблоны контейнеров».
                 </p>
               ) : null}
               {form.is_composite || types.some((item) => item.parent_id === form.id) ? (
@@ -457,6 +494,7 @@ function Editor({
 export function TypesPage() {
   const [types, setTypes] = useState<AssetType[]>([])
   const [showArchived, setShowArchived] = useState(false)
+  const [tab, setTab] = useState<TabKey>('types')
   const [draft, setDraft] = useState<Draft | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -560,38 +598,63 @@ export function TypesPage() {
     )
   }
 
+  const currentTab = TABS.find((item) => item.key === tab) ?? TABS[0]
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <PageTitle
-          title="Справочник типов"
-          subtitle="Категории → типы → подтипы. Иконка, цвет, шаблон портов и атрибуты задаются здесь и сразу доступны в реестре"
-        />
-        <div className="flex gap-2">
-          <label className="flex items-center gap-2 text-[12px] text-ink2">
-            <input
-              type="checkbox"
-              checked={showArchived}
-              onChange={(e) => setShowArchived(e.target.checked)}
-            />
-            архивные
-          </label>
-          <button type="button" className="btn-primary admin-only h-10 px-4 text-[13px]" onClick={() => setDraft({ ...EMPTY })}>
-            + Тип
+        <PageTitle title={currentTab.title} subtitle={currentTab.subtitle} />
+        {tab === 'types' ? (
+          <div className="flex gap-2">
+            <label className="flex items-center gap-2 text-[12px] text-ink2">
+              <input
+                type="checkbox"
+                checked={showArchived}
+                onChange={(e) => setShowArchived(e.target.checked)}
+              />
+              архивные
+            </label>
+            <button type="button" className="btn-primary admin-only h-10 px-4 text-[13px]" onClick={() => setDraft({ ...EMPTY })}>
+              + Тип
+            </button>
+          </div>
+        ) : null}
+      </div>
+
+      <div role="tablist" aria-label="Разделы справочника" className="flex flex-wrap gap-1 rounded-xl border border-line bg-surface1 p-1">
+        {TABS.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.key}
+            data-testid={`types-tab-${item.key}`}
+            className={`rounded-lg px-3 py-2 text-[13px] transition ${
+              tab === item.key ? 'bg-accent text-[#08131F]' : 'text-ink2 hover:bg-surface2 hover:text-ink'
+            }`}
+            onClick={() => setTab(item.key)}
+          >
+            {item.label}
           </button>
-        </div>
+        ))}
       </div>
 
       {error ? <Alert kind="error">{error}</Alert> : null}
       {notice ? <Alert kind="success">{notice}</Alert> : null}
 
-      <div className="card overflow-hidden p-0">
-        {tree.roots.length === 0 ? (
-          <p className="p-4 text-[13px] text-ink3">Справочник пуст — добавьте первый тип.</p>
-        ) : (
-          tree.roots.map((type) => renderRow(type, 0))
-        )}
-      </div>
+      {tab === 'types' ? (
+        <div className="card overflow-hidden p-0">
+          {tree.roots.length === 0 ? (
+            <p className="p-4 text-[13px] text-ink3">Справочник пуст — добавьте первый тип.</p>
+          ) : (
+            tree.roots.map((type) => renderRow(type, 0))
+          )}
+        </div>
+      ) : null}
+
+      {tab === 'templates' ? <ContainerTemplatesTab types={types} /> : null}
+      {tab === 'links' ? <LinkColorsTab /> : null}
+      {tab === 'site' ? <SiteTab /> : null}
 
       {draft ? (
         <Editor

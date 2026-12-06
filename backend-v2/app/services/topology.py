@@ -385,8 +385,14 @@ def validate_new_link(
     to_port: AssetPort,
     link_type: str,
     feed_role: str = "main",
+    link_kind: str = "cable",
 ) -> list[str]:
-    """Проверить новую связь. Возвращает предупреждения, при ошибке бросает ApiError."""
+    """Проверить новую связь. Возвращает предупреждения, при ошибке бросает ApiError.
+
+    Этап 4: проверка несовпадения напряжения относится только к электрическим
+    связям (``link_kind='cable'``). Для pipe/air/signal/other напряжение портов
+    не имеет смысла, поэтому такая связь не блокируется.
+    """
     if from_port.id == to_port.id:
         raise ApiError(400, "link.same_port", "Нельзя соединить порт сам с собой")
     if from_port.asset_id == to_port.asset_id:
@@ -404,7 +410,7 @@ def validate_new_link(
             "Связь заканчивается только на вводе (IN) или двунаправленном порте",
         )
 
-    if link_type != "internal":
+    if link_type != "internal" and (link_kind or "cable") == "cable":
         v_from = float(from_port.nominal_voltage_kv) if from_port.nominal_voltage_kv else None
         v_to = float(to_port.nominal_voltage_kv) if to_port.nominal_voltage_kv else None
         if v_from is not None and v_to is not None and abs(v_from - v_to) > 0.001:
@@ -526,7 +532,13 @@ def topology_issues(db: Session, pit_id: uuid.UUID) -> list[dict]:
             continue
         v1 = float(from_port.nominal_voltage_kv) if from_port.nominal_voltage_kv else None
         v2 = float(to_port.nominal_voltage_kv) if to_port.nominal_voltage_kv else None
-        if v1 and v2 and abs(v1 - v2) > 0.001 and link.link_type != "internal":
+        if (
+            v1
+            and v2
+            and abs(v1 - v2) > 0.001
+            and link.link_type != "internal"
+            and (link.link_kind or "cable") == "cable"
+        ):
             issues.append(
                 {
                     "level": "error",

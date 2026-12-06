@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { useOutbox } from '../lib/useOutbox'
 import { usePresentation } from '../lib/usePresentation'
+import { siteTitle, siteTypeLabel, useSite } from '../lib/site'
 import { Tour } from './Tour'
 import { BottomNav } from './BottomNav'
 import { Badge } from './ui'
@@ -20,6 +21,8 @@ export function AppShell() {
   const isSchema = new URLSearchParams(location.search).get('view') === 'schema'
   const { pending, online, syncing } = useOutbox()
   const { presentation, togglePresentation } = usePresentation()
+  // Название и тип площадки — из API (`GET /api/site`), без жёстко зашитого названия.
+  const { site } = useSite()
   const [scanOpen, setScanOpen] = useState(false)
 
   const handleLogout = async () => {
@@ -41,8 +44,21 @@ export function AppShell() {
               ⚡
             </span>
             <div className="leading-tight">
-              <div className="text-[14px] font-semibold sm:text-[15px]">Карьер</div>
-              <div className="hidden text-[11px] text-ink3 sm:block">электроснабжение</div>
+              <div className="flex items-center gap-1.5">
+                <span
+                  className="max-w-[96px] truncate text-[14px] font-semibold sm:max-w-none sm:text-[15px]"
+                  title={site?.name ? `${siteTitle(site)} · ${siteTypeLabel(site.site_type)}` : siteTitle(site)}
+                  data-testid="site-title"
+                >
+                  {siteTitle(site)}
+                </span>
+                <span className="rounded-full border border-line px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-ink3 sm:hidden">
+                  {siteTypeLabel(site?.site_type)}
+                </span>
+              </div>
+              <div className="hidden text-[11px] text-ink3 sm:block">
+                {siteTypeLabel(site?.site_type)} · электроснабжение
+              </div>
             </div>
           </div>
 

@@ -9,7 +9,16 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import ApiError, conflict, not_found
-from app.models import Asset, AssetPort, AssetType, Employee, Line, Link, SchemaBlock
+from app.models import (
+    Asset,
+    AssetPort,
+    AssetType,
+    ContainerTemplate,
+    Employee,
+    Line,
+    Link,
+    SchemaBlock,
+)
 from app.schemas.gis import AssetCreate, LinkCreate
 from app.services import audit, gis, links as links_service
 
@@ -24,18 +33,78 @@ STRUCTURAL_ROLES = {
 }
 
 
-def list_blocks(db: Session) -> list[SchemaBlock]:
+def sync_legacy_blocks(db: Session) -> int:
+    """Перенести недостающие строки ``gis.schema_blocks`` в container_templates.
+
+    Миграция 0018 копирует библиотеку блоков один раз. Демо-данные/сид могут
+    залить ``gis.schema_blocks`` позже (``seed_schema_blocks.py``); этот
+    идемпотентный sync на чтении сохраняет работу старой библиотеки без
+    обязательной правки сидов. Уже существующие коды не перезаписываются —
+    источником правды после переноса остаётся ``container_templates``.
+    """
+    legacy = list(db.scalars(select(SchemaBlock)).all())
+    if not legacy:
+        return 0
+    existing = set(db.scalars(select(ContainerTemplate.code)).all())
+    created = 0
+    for block in legacy:
+        if block.code in existing:
+            continue
+        db.add(
+            ContainerTemplate(
+                id=block.id,
+                code=block.code,
+                name=block.name,
+                icon=block.icon,
+                parent_type_id=block.asset_type_id,
+                template_json=block.template_json or {},
+                is_active=block.is_active,
+                sort=block.sort_order,
+                kind="schema_block",
+                block_type=block.block_type,
+            )
+        )
+        existing.add(block.code)
+        created += 1
+    if created:
+        db.commit()
+    return created
+
+
+def list_blocks(db: Session) -> list[ContainerTemplate]:
+    """Библиотека блоков: новая таблица, старая форма ответа /api/schema/blocks."""
+    sync_legacy_blocks(db)
     return list(
         db.scalars(
-            select(SchemaBlock)
-            .where(SchemaBlock.is_active.is_(True))
-            .order_by(SchemaBlock.sort_order, SchemaBlock.name)
+            select(ContainerTemplate)
+            .where(
+                ContainerTemplate.is_active.is_(True),
+                ContainerTemplate.kind == "schema_block",
+            )
+            .order_by(ContainerTemplate.sort, ContainerTemplate.name)
         )
     )
 
 
-def get_block(db: Session, code: str) -> SchemaBlock:
-    block = db.scalar(select(SchemaBlock).where(SchemaBlock.code == code))
+def get_block(db: Session, code: str) -> ContainerTemplate:
+    sync_legacy_blocks(db)
+    block = db.scalar(
+        select(ContainerTemplate).where(
+            ContainerTemplate.code == code,
+            ContainerTemplate.kind == "schema_block",
+        )
+    )
+    if block is None:
+        # совместимость: код мог остаться только в исторической таблице
+        legacy = db.scalar(select(SchemaBlock).where(SchemaBlock.code == code))
+        if legacy is not None:
+            sync_legacy_blocks(db)
+            block = db.scalar(
+                select(ContainerTemplate).where(
+                    ContainerTemplate.code == code,
+                    ContainerTemplate.kind == "schema_block",
+                )
+            )
     if block is None:
         raise not_found("Блок схемы не найден")
     return block
@@ -59,6 +128,7 @@ def _create_child(
     node: dict[str, Any],
     actor: Employee,
     code_suffix: str,
+    commit: bool = True,
 ) -> Asset:
     requested_type = node.get("type_code") or "cell"
     asset_type = _resolve_type(db, requested_type)
@@ -77,6 +147,7 @@ def _create_child(
         # Ячейка/элемент блока не проходит валидацию required_attrs: это
         # визуальный элемент схемы, паспортные данные заполняются в карточке.
         validate_attributes=False,
+        commit=False,
     )
     asset.schema_block_id = parent.id
     asset.schema_role = node.get("role", "cell")
@@ -85,21 +156,29 @@ def _create_child(
     params = node.get("params") or {}
     if params:
         asset.attrs = {**(asset.attrs or {}), **params}
-    db.commit()
-    db.refresh(asset)
+    if commit:
+        db.commit()
+        db.refresh(asset)
+    else:
+        db.flush()
     return asset
 
 
 def instantiate(
     db: Session,
-    block: SchemaBlock,
+    block: ContainerTemplate | SchemaBlock,
     actor: Employee,
     *,
     x: float,
     y: float,
     name: str | None = None,
 ) -> dict[str, Any]:
-    """Создать объект-блок и все вложенные элементы по шаблону."""
+    """Создать объект-блок и все вложенные элементы по шаблону.
+
+    Этап 4: блок и дети создаются **одной транзакцией** — ``commit=False`` во
+    всех вложенных вызовах, единственный ``commit`` в конце. Ошибка на любом
+    шаге откатывает всё, поэтому «полублоков» не остаётся.
+    """
     if block.asset_type is None:
         raise ApiError(400, "block.no_type", "У блока не задан тип объекта")
 
@@ -116,111 +195,139 @@ def instantiate(
             if attr not in base_attrs:
                 base_attrs[attr] = 0 if schema.get("type") == "number" else ""
 
-    parent = gis.create_asset(
-        db,
-        AssetCreate(
-            name=(name or block.name)[:255],
-            type_code=block.asset_type.code,
-            x=x,
-            y=y,
-            status="on",
-            attrs=base_attrs,
-        ),
-        actor=actor,
-    )
+    try:
+        parent = gis.create_asset(
+            db,
+            AssetCreate(
+                name=(name or block.name)[:255],
+                type_code=block.asset_type.code,
+                x=x,
+                y=y,
+                status="on",
+                attrs=base_attrs,
+            ),
+            actor=actor,
+            commit=False,
+        )
 
-    if block.block_type == "simple":
-        parent.attrs = {
-            **base_attrs,
-            **(parent.attrs or {}),
-            "label": (name or block.name),
-            "pole_no": (name or block.name) if block.asset_type.code == "pole" else None,
-            "simple_block": block.code,
-        }
-        db.commit()
-        existing_ports = {port.code: port for port in parent.ports}
-        for spec in (template.get("external_ports") or []):
-            code = str(spec.get("code"))[:24]
-            if code in existing_ports:
-                port = existing_ports[code]
-                port.name = str(spec.get("label") or code)[:64]
-                port.nominal_voltage_kv = spec.get("voltage_kv") or port.nominal_voltage_kv
+        if block.block_type == "simple":
+            parent.attrs = {
+                **base_attrs,
+                **(parent.attrs or {}),
+                "label": (name or block.name),
+                "pole_no": (name or block.name) if block.asset_type.code == "pole" else None,
+                "simple_block": block.code,
+            }
+            db.flush()
+            existing_ports = {port.code: port for port in parent.ports}
+            for spec in template.get("external_ports") or []:
+                code = str(spec.get("code"))[:24]
+                if code in existing_ports:
+                    port = existing_ports[code]
+                    port.name = str(spec.get("label") or code)[:64]
+                    port.nominal_voltage_kv = spec.get("voltage_kv") or port.nominal_voltage_kv
+                    continue
+                db.add(
+                    AssetPort(
+                        id=uuid.uuid4(),
+                        asset_id=parent.id,
+                        code=code,
+                        name=str(spec.get("label") or code)[:64],
+                        kind=spec.get("kind", "out"),
+                        nominal_voltage_kv=spec.get("voltage_kv"),
+                    )
+                )
+            db.flush()
+            _prune_ports(db, parent, template.get("external_ports") or [])
+            parent.schema_role = "block"
+            db.commit()
+            db.refresh(parent)
+            audit.add(
+                "schema.block_instantiated",
+                entity="asset",
+                entity_id=parent.id,
+                detail=f"Установлен простой блок «{block.name}»",
+                payload={"block": block.code, "template_code": block.code},
+            )
+            return {
+                "asset_id": str(parent.id),
+                "code": parent.code,
+                "children": 0,
+                "block_code": block.code,
+            }
+
+        created: dict[str, Asset] = {}
+        for node in nodes:
+            key = str(node.get("key") or uuid.uuid4().hex[:6])
+            child = _create_child(
+                db,
+                parent=parent,
+                node=node,
+                actor=actor,
+                code_suffix=f"{parent.code}-{key}"[:64],
+                commit=False,
+            )
+            created[key] = child
+
+        # связи внутри блока: from → to по первым подходящим портам
+        for pair in template.get("links") or []:
+            if not isinstance(pair, (list, tuple)) or len(pair) < 2:
                 continue
-            db.add(__import__("app.models", fromlist=["AssetPort"]).AssetPort(
-                id=uuid.uuid4(), asset_id=parent.id, code=code,
-                name=str(spec.get("label") or code)[:64],
-                kind=spec.get("kind", "out"), nominal_voltage_kv=spec.get("voltage_kv"),
-            ))
+            source, target = created.get(str(pair[0])), created.get(str(pair[1]))
+            if source is None or target is None:
+                continue
+            try:
+                links_service.create_link(
+                    db,
+                    parent.pit_id,
+                    LinkCreate(
+                        from_port_id=_port(source, "out"),
+                        to_port_id=_port(target, "in"),
+                        link_type="internal",
+                        link_kind="other",
+                    ),
+                    actor=actor,
+                    commit=False,
+                )
+            except ApiError:
+                continue
+
+        # внешние порты блока: недостающие создаём, существующие обновляем
+        existing = {port.code: port for port in parent.ports}
+        for spec in template.get("external_ports") or []:
+            code = str(spec.get("code"))[:24]
+            port = existing.get(code)
+            if port is None:
+                port = AssetPort(
+                    id=uuid.uuid4(),
+                    asset_id=parent.id,
+                    code=code,
+                    name=str(spec.get("label") or code)[:64],
+                    kind=spec.get("kind", "out"),
+                    nominal_voltage_kv=spec.get("voltage_kv"),
+                    sort_order=int(spec.get("sort_order") or 0),
+                )
+                db.add(port)
+            else:
+                port.name = str(spec.get("label") or code)[:64]
+                port.kind = spec.get("kind", port.kind)
+                port.nominal_voltage_kv = spec.get("voltage_kv") or port.nominal_voltage_kv
         db.flush()
         _prune_ports(db, parent, template.get("external_ports") or [])
         parent.schema_role = "block"
+        parent.attrs = {**(parent.attrs or {}), "block_code": block.code}
         db.commit()
-        audit.add("schema.block_instantiated", entity="asset", entity_id=parent.id,
-                  detail=f"Установлен простой блок «{block.name}»", payload={"block": block.code})
-        return {"asset_id": str(parent.id), "code": parent.code, "children": 0, "block_code": block.code}
+    except Exception:
+        db.rollback()
+        raise
 
-    created: dict[str, Asset] = {}
-    for node in nodes:
-        key = str(node.get("key") or uuid.uuid4().hex[:6])
-        child = _create_child(
-            db, parent=parent, node=node, actor=actor, code_suffix=f"{parent.code}-{key}"[:64]
-        )
-        created[key] = child
-
-    # связи внутри блока: from → to по первым подходящим портам
-    for pair in template.get("links") or []:
-        if not isinstance(pair, (list, tuple)) or len(pair) < 2:
-            continue
-        source, target = created.get(str(pair[0])), created.get(str(pair[1]))
-        if source is None or target is None:
-            continue
-        try:
-            links_service.create_link(
-                db,
-                parent.pit_id,
-                __import__("app.schemas.gis", fromlist=["LinkCreate"]).LinkCreate(
-                    from_port_id=_port(source, "out"),
-                    to_port_id=_port(target, "in"),
-                    link_type="internal",
-                ),
-                actor=actor,
-            )
-        except ApiError:
-            continue
-
-    # внешние порты блока: недостающие создаём, существующие обновляем
-    from app.models import AssetPort
-
-    existing = {port.code: port for port in parent.ports}
-    for spec in template.get("external_ports") or []:
-        code = str(spec.get("code"))[:24]
-        port = existing.get(code)
-        if port is None:
-            port = AssetPort(
-                id=uuid.uuid4(),
-                asset_id=parent.id,
-                code=code,
-                name=str(spec.get("label") or code)[:64],
-                kind=spec.get("kind", "out"),
-                nominal_voltage_kv=spec.get("voltage_kv"),
-                sort_order=int(spec.get("sort_order") or 0),
-            )
-            db.add(port)
-        else:
-            port.name = str(spec.get("label") or code)[:64]
-            port.kind = spec.get("kind", port.kind)
-            port.nominal_voltage_kv = spec.get("voltage_kv") or port.nominal_voltage_kv
-    _prune_ports(db, parent, template.get("external_ports") or [])
-    parent.schema_role = "block"
-    parent.attrs = {**(parent.attrs or {}), "block_code": block.code}
-    db.commit()
-
+    db.refresh(parent)
     audit.add(
         "schema.block_instantiated",
         entity="asset",
         entity_id=parent.id,
         detail=f"Установлен блок «{block.name}»: элементов {len(created)}",
-        payload={"block": block.code, "children": len(created)},
+        payload={"block": block.code, "template_code": block.code, "children": len(created)},
     )
     return {
         "asset_id": str(parent.id),
@@ -531,7 +638,12 @@ def _direction_issue(db: Session, asset: Asset, target: Asset | None) -> str | N
     block_code = (target.attrs or {}).get("block_code")
     if not block_code or block_code == "contour":
         return None
-    block = db.scalar(select(SchemaBlock).where(SchemaBlock.code == block_code))
+    block = db.scalar(
+        select(ContainerTemplate).where(
+            ContainerTemplate.code == block_code,
+            ContainerTemplate.kind == "schema_block",
+        )
+    )
     if block is None:
         return None
     roles = {
@@ -744,7 +856,7 @@ def relocate(
     }
 
 
-def block_summary(db: Session, block: SchemaBlock) -> dict[str, Any]:
+def block_summary(db: Session, block: ContainerTemplate | SchemaBlock) -> dict[str, Any]:
     template = block.template_json or {}
     nodes = template.get("nodes") or []
     return {

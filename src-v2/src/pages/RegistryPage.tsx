@@ -386,7 +386,7 @@ export function RegistryPage() {
     <div className="space-y-4">
       <PageTitle
         title="Реестр оборудования"
-        subtitle="Все объекты карьера: тип, состояние, родитель, координаты. Админ может разместить объект на карте"
+        subtitle="Все объекты площадки: тип, состояние, родитель, координаты. Админ может разместить объект на карте"
       />
 
       {error ? <Alert kind="error">{error}</Alert> : null}
@@ -864,7 +864,7 @@ export function RegistryPage() {
             {outOfBounds ? (
               <p className="mt-1 text-[11px] text-danger">
                 Координаты вне карты: допустимо X 0…{Math.round(mapBounds?.x ?? 0)} м, Y 0…
-                {Math.round(mapBounds?.y ?? 0)} м. Это метры карьера, а не координаты СК-42.
+                {Math.round(mapBounds?.y ?? 0)} м. Это метры площадки, а не координаты СК-42.
               </p>
             ) : null}
             {!outOfBounds && mapBounds ? (
@@ -913,7 +913,7 @@ export function RegistryPage() {
             </label>
             <label className="mb-3 block text-[12px]">
               <span className="label">Название</span>
-              <input className="input h-9" value={groupName} onChange={(e) => setGroupName(e.target.value)} placeholder="ПС 35/6 кВ «Карьер»" />
+              <input className="input h-9" value={groupName} onChange={(e) => setGroupName(e.target.value)} placeholder="ПС 35/6 кВ «Северная»" />
             </label>
             <div className="flex gap-2">
               <button type="button" className="btn-primary h-9 flex-1" disabled={busy} onClick={() => void createGroup()}>

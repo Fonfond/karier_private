@@ -187,7 +187,7 @@ export function CompositeTemplateDialog({ open, center, onClose, onCreated }: Pr
 
         {!loading && candidates.length === 0 ? (
           <div className="rounded-lg border border-warm/40 bg-warm/10 p-3 text-[12px] text-warm">
-            В справочнике нет составных устройств (БКРУ, ПС 35/6, КТП). Проверьте модели оборудования
+            В справочнике нет составных устройств (комплектов). Проверьте модели оборудования
             и шаблон состава.
           </div>
         ) : null}
@@ -236,7 +236,7 @@ export function CompositeTemplateDialog({ open, center, onClose, onCreated }: Pr
                   value={name}
                   maxLength={255}
                   onChange={(event) => setName(event.target.value)}
-                  placeholder="БКРУ-3 / ПС 35/6 «Северная»"
+                  placeholder="ПС 35/6 «Северная» / Модуль КИП-2"
                   autoFocus
                 />
               </label>

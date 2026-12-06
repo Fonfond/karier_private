@@ -66,6 +66,12 @@ import { powerStateOf, powerSummary, toggleAriaLabel, voltageText } from '../../
 import { cellKindOf, cellKindTitle, cellNumberFromName, cellsLabel, elementsLabel } from '../../lib/equipmentTemplates'
 import { ApiError } from '../../lib/api'
 import { ConfirmDialog } from '../ui'
+import {
+  CONTAINER_TEMPLATES_CHANGED_EVENT,
+} from '../../lib/containerTemplates'
+import { LINK_KINDS, linkKindColor, linkKindOf, useLinkKindColors } from '../../lib/linkKinds'
+import type { LinkKindColors } from '../../lib/linkKinds'
+import { siteTitle, siteTypeLabel, useSite } from '../../lib/site'
 
 const NODE_W = 210
 const NODE_H = 84
@@ -1122,8 +1128,16 @@ type EdgeEndpoint = { nodeId: string; cellId?: string }
  * (handle `cell:<id>:in|out`) на узле блока — иначе линия «висела» бы в пустоте,
  * ведь ячейки не являются отдельными узлами холста. Перемычки внутри блока
  * не дублируем: они рисуются SVG-линиями внутри блока.
+ *
+ * Этап 4: цвет линии — среда связи (`link_kind`) из настраиваемой палитры.
+ * Без палитры (`colors` не передан) остаётся прежняя раскраска по питанию —
+ * старые вызовы и снимки схемы выглядят как раньше.
  */
-export function buildEdges(graph: TopologyGraph, positions: Record<string, XYPosition>): Edge[] {
+export function buildEdges(
+  graph: TopologyGraph,
+  positions: Record<string, XYPosition>,
+  colors?: LinkKindColors,
+): Edge[] {
   const owners = cellBlockMap(graph)
   const endpoint = (assetId: string): EdgeEndpoint | null => {
     if (positions[assetId]) return { nodeId: assetId }
@@ -1165,6 +1179,7 @@ export function buildEdges(graph: TopologyGraph, positions: Record<string, XYPos
     if (target.cellId) targetHandle = cellHandleId(target.cellId, 'in')
     const open = edge.state !== 'connected'
     const jumper = edge.link_type === 'jumper'
+    const kindColor = colors ? linkKindColor(linkKindOf(edge), colors) : null
     edges.push({
       id: edge.id,
       type: 'smoothstep',
@@ -1175,9 +1190,10 @@ export function buildEdges(graph: TopologyGraph, positions: Record<string, XYPos
       label: edge.label,
       animated: false,
       style: {
-        stroke: open ? POWER_COLOR.off : POWER_COLOR.on,
+        stroke: kindColor ?? (open ? POWER_COLOR.off : POWER_COLOR.on),
         strokeWidth: open ? 1.2 : 1.8,
         strokeDasharray: jumper ? '2 4' : open ? '6 4' : undefined,
+        opacity: kindColor && open ? 0.6 : 1,
       },
       labelStyle: { fill: '#9FB0C0', fontSize: 10 },
       labelBgStyle: { fill: '#0B1014', fillOpacity: 0.85 },
@@ -1187,7 +1203,7 @@ export function buildEdges(graph: TopologyGraph, positions: Record<string, XYPos
         type: MarkerType.ArrowClosed,
         width: 14,
         height: 14,
-        color: open ? '#6B7A8A' : '#4C9AFF',
+        color: kindColor ?? (open ? '#6B7A8A' : '#4C9AFF'),
       },
     })
   }
@@ -1303,6 +1319,7 @@ function Flow({
   canSwitch,
   assetStates,
   onGraphChanged,
+  mapBounds,
 }: {
   graph: TopologyGraph
   selectedId: string | null
@@ -1312,8 +1329,14 @@ function Flow({
   /** Статусы объектов из реестра (MapPage уже загрузил все объекты). */
   assetStates: Record<string, CellPowerState>
   onGraphChanged: () => void
+  /** Размер карты в метрах для безопасной точки установки блока из библиотеки. */
+  mapBounds: { width: number; height: number } | null
 }) {
   const { fitView } = useReactFlow()
+  // Этап 4: палитра сред связи (настраивается в «Типах» → «Цвета связей») и
+  // площадка из API для подписи схемы/легенды.
+  const { colors: linkColors } = useLinkKindColors()
+  const { site } = useSite()
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<AssetNodeData>>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
   const [editMode, setEditMode] = useState(false)
@@ -1695,16 +1718,28 @@ function Flow({
   const [jumperPair, setJumperPair] = useState<{ blockId: string; from: string; fromName: string; to: string; toName: string } | null>(null)
   const [jumperLabel, setJumperLabel] = useState('')
 
-  useEffect(() => {
+  const loadBlocks = useCallback(() => {
     gisApi
       .schemaBlocks()
       .then(setBlocks)
       .catch(() => setBlocks([]))
+  }, [])
+
+  useEffect(() => {
+    loadBlocks()
     gisApi
       .schemaLegend()
       .then(setLegend)
       .catch(() => setLegend([]))
-  }, [])
+  }, [loadBlocks])
+
+  // Конструктор шаблонов в «Типах» создал/изменил контейнер — библиотека
+  // подхватывает его без перезагрузки страницы.
+  useEffect(() => {
+    const refresh = () => loadBlocks()
+    window.addEventListener(CONTAINER_TEMPLATES_CHANGED_EVENT, refresh)
+    return () => window.removeEventListener(CONTAINER_TEMPLATES_CHANGED_EVENT, refresh)
+  }, [loadBlocks])
 
   const createChainLine = useCallback(
     async (fromId: string, fromName: string, toId: string, toName: string) => {
@@ -2117,7 +2152,12 @@ function Flow({
       if (placingBlockRef.current) return
       placingBlockRef.current = true
       try {
-        const created = await gisApi.instantiateBlock(code, Math.round(x), Math.round(y))
+        // Backend проверяет x/y установки блока границами карты (метры), хотя это
+        // точка холста: ограничиваем её картой, чтобы клик/drag&drop из библиотеки
+        // не падал 422 «Координаты вне карты» на больших схемах.
+        const safeX = mapBounds ? Math.min(Math.max(0, x), Math.max(0, Math.round(mapBounds.width) - 1)) : x
+        const safeY = mapBounds ? Math.min(Math.max(0, y), Math.max(0, Math.round(mapBounds.height) - 1)) : y
+        const created = await gisApi.instantiateBlock(code, Math.round(safeX), Math.round(safeY))
         const rootId = created.asset_id
         // Блок ставится как комплекс: корень + ячейки. Отмена должна снять их все,
         // иначе ячейки останутся в базе без родителя.
@@ -2153,7 +2193,7 @@ function Flow({
         placingBlockRef.current = false
       }
     },
-    [focusAsset, onGraphChanged, pushCommand],
+    [focusAsset, mapBounds, onGraphChanged, pushCommand],
   )
 
   const placeBlock = useCallback(
@@ -2483,7 +2523,6 @@ function Flow({
         }
       }),
     )
-    setEdges(buildEdges(graph, positions))
     setDirty(false)
     setStatus(null)
     setError(null)
@@ -2492,7 +2531,12 @@ function Flow({
     // Пересборка зависит только от графа: флаги режимов, статусы ячеек и выделение
     // применяются точечно отдельными эффектами, иначе каждая смена статуса
     // пересчитывала бы dagre и сбрасывала раскладку.
-  }, [graph, setNodes, setEdges, canSwitch])
+  }, [graph, setNodes, canSwitch])
+
+  // Связи пересобираются отдельно: цвет среды мог измениться без нового графа.
+  useEffect(() => {
+    setEdges(buildEdges(graph, nodePositions(graph), linkColors))
+  }, [graph, linkColors, setEdges])
 
   // Статусы ячеек (реестр + локальные переключения) обновляем точечно, без дагре.
   useEffect(() => {
@@ -3227,7 +3271,7 @@ function Flow({
             type="button"
             className="btn-ghost h-8 px-3"
             data-testid="schema-composite-open"
-            title="Создать по шаблону: БКРУ (6 ячеек), ПС 35/6 (17 на секцию), КТП (вводной разъединитель)"
+            title="Создать контейнер по шаблону: состав берётся из шаблона (БКРУ/ПС/КТП или свой)"
             onClick={() => setTemplateOpen(true)}
           >
             ▤ По шаблону
@@ -3414,7 +3458,7 @@ function Flow({
             type="button"
             className="btn-ghost h-8 min-w-0 flex-1 whitespace-nowrap px-2 text-[11px]"
             data-testid="schema-composite-open-mobile"
-            title="Создать по шаблону: БКРУ (6 ячеек), ПС 35/6 (17 на секцию), КТП (вводной разъединитель)"
+            title="Создать контейнер по шаблону: состав берётся из шаблона (БКРУ/ПС/КТП или свой)"
             onClick={() => setTemplateOpen(true)}
           >
             ▤ По шаблону
@@ -4143,6 +4187,9 @@ function Flow({
             <span className="text-[10px] uppercase tracking-wide text-ink3">Легенда редактора</span>
             <button type="button" className="text-[11px] text-ink3" onClick={() => setShowLegend(false)}>✕</button>
           </div>
+          <div className="mb-2 text-[11px] text-ink2" data-testid="schema-site-caption">
+            {siteTypeLabel(site?.site_type)} · <span className="text-ink">{siteTitle(site)}</span>
+          </div>
           <div className="mb-2 space-y-0.5 border-b border-line pb-2">
             <div className="text-[10px] uppercase tracking-wide text-ink3">Питание</div>
             <div className="flex items-center gap-2 text-ink2">
@@ -4174,23 +4221,26 @@ function Flow({
             <div className="text-ink3">изменения уходят автосейвом через 2 с после отпускания</div>
           </div>
           <div className="mb-2 space-y-0.5 border-b border-line pb-2">
-            <div className="text-[10px] uppercase tracking-wide text-ink3">Связи</div>
+            <div className="text-[10px] uppercase tracking-wide text-ink3">Связи по среде</div>
+            {LINK_KINDS.map((item) => (
+              <div key={item.value} className="flex items-center gap-2 text-ink2">
+                <span style={{ color: linkKindColor(item.value, linkColors) }}>━━</span>
+                {item.label}
+              </div>
+            ))}
             <div className="text-ink2">
-              <span style={{ color: POWER_COLOR.on }}>━━</span> сплошная — соединена, под напряжением
-            </div>
-            <div className="text-ink2">
-              <span style={{ color: POWER_COLOR.off }}>┅┅</span> пунктир — разомкнута / отключена
+              <span className="tracking-[2px]">┅┅</span> пунктир — разомкнута / отключена
             </div>
             <div className="text-ink2">
               <span className="tracking-[2px]">···</span> точки — перемычка между ячейками
             </div>
             <div className="text-ink2">стрелка → направление «выход → вход»</div>
-            <div className="text-ink3">тонкая светлая — внутренняя связь блока</div>
+            <div className="text-ink3">цвет настраивается в «Типах» → «Цвета связей»</div>
           </div>
           <div className="mb-2 space-y-0.5 border-b border-line pb-2">
-            <div className="text-[10px] uppercase tracking-wide text-ink3">Фидеры и линии</div>
+            <div className="text-[10px] uppercase tracking-wide text-ink3">Питание и фидеры</div>
             <div className="text-ink2">фидер — линия от источника к приёмнику</div>
-            <div className="text-ink2">красная — под напряжением, зелёная — обесточена</div>
+            <div className="text-ink2">маркер/ячейка: красный — под напряжением, зелёный — обесточено</div>
             <div className="text-ink3">опоры ВЛ, КТП и разъединители — узлы линии</div>
           </div>
           <div className="space-y-1">
@@ -4431,6 +4481,7 @@ export function SchemaView({
   canSwitch = false,
   assetStates = {},
   onGraphChanged,
+  mapBounds = null,
 }: {
   graph: TopologyGraph
   selectedId: string | null
@@ -4441,6 +4492,13 @@ export function SchemaView({
   /** Статусы объектов реестра: от них зависит цвет ячеек внутри блоков. */
   assetStates?: Record<string, CellPowerState>
   onGraphChanged?: () => void
+  /**
+   * Размер подложки в метрах. Библиотека блоков создаёт объект через тот же
+   * `POST /api/schema/blocks/{code}/instantiate`, и backend проверяет x/y
+   * границами карты, хотя это координаты холста. Точка установки ограничивается
+   * картой, чтобы блок ставился на холст при любой раскладке схемы.
+   */
+  mapBounds?: { width: number; height: number } | null
 }) {
   return (
     <ReactFlowProvider>
@@ -4453,8 +4511,10 @@ export function SchemaView({
           canSwitch={canSwitch}
           assetStates={assetStates}
           onGraphChanged={onGraphChanged ?? (() => undefined)}
+          mapBounds={mapBounds}
         />
       </div>
     </ReactFlowProvider>
   )
 }
+

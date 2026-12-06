@@ -71,7 +71,7 @@ class Conflict(Base):
     )
 
     id = Column(Uuid, primary_key=True, default=uuid.uuid4)
-    pit_id = Column(Uuid, ForeignKey("gis.pits.id", ondelete="CASCADE"))
+    pit_id = Column(Uuid, ForeignKey("gis.sites.id", ondelete="CASCADE"))
     entity = Column(String(32), nullable=False)
     entity_id = Column(Uuid, nullable=False)
     kind = Column(String(32), nullable=False, default="version_mismatch")
@@ -95,7 +95,7 @@ class AssetMove(Base):
     )
 
     id = Column(Uuid, primary_key=True, default=uuid.uuid4)
-    pit_id = Column(Uuid, ForeignKey("gis.pits.id", ondelete="CASCADE"), nullable=False)
+    pit_id = Column(Uuid, ForeignKey("gis.sites.id", ondelete="CASCADE"), nullable=False)
     asset_id = Column(Uuid, ForeignKey("gis.assets.id", ondelete="CASCADE"), nullable=False)
     from_x = Column(Numeric(12, 2))
     from_y = Column(Numeric(12, 2))

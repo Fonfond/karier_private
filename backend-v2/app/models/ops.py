@@ -43,7 +43,7 @@ class Inspection(Base):
     )
 
     id = Column(Uuid, primary_key=True, default=uuid.uuid4)
-    pit_id = Column(Uuid, ForeignKey("gis.pits.id", ondelete="CASCADE"), nullable=False)
+    pit_id = Column(Uuid, ForeignKey("gis.sites.id", ondelete="CASCADE"), nullable=False)
     employee_id = Column(Uuid, ForeignKey("auth.employees.id", ondelete="SET NULL"))
     kind = Column(String(16), nullable=False, default="walk")
     status = Column(String(16), nullable=False, default="in_progress")
@@ -102,7 +102,7 @@ class Defect(Base):
     )
 
     id = Column(Uuid, primary_key=True, default=uuid.uuid4)
-    pit_id = Column(Uuid, ForeignKey("gis.pits.id", ondelete="CASCADE"), nullable=False)
+    pit_id = Column(Uuid, ForeignKey("gis.sites.id", ondelete="CASCADE"), nullable=False)
     asset_id = Column(Uuid, ForeignKey("gis.assets.id", ondelete="CASCADE"), nullable=False)
     inspection_id = Column(
         Uuid, ForeignKey(f"{SCHEMA}.inspections.id", ondelete="SET NULL")
@@ -149,7 +149,7 @@ class Media(Base):
     )
 
     id = Column(Uuid, primary_key=True, default=uuid.uuid4)
-    pit_id = Column(Uuid, ForeignKey("gis.pits.id", ondelete="CASCADE"), nullable=False)
+    pit_id = Column(Uuid, ForeignKey("gis.sites.id", ondelete="CASCADE"), nullable=False)
     asset_id = Column(Uuid, ForeignKey("gis.assets.id", ondelete="CASCADE"))
     inspection_id = Column(Uuid, ForeignKey(f"{SCHEMA}.inspections.id", ondelete="SET NULL"))
     inspection_item_id = Column(

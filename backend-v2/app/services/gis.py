@@ -14,7 +14,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.errors import ApiError, conflict, not_found
-from app.models import Asset, AssetPort, AssetType, Link, MapLayer, Pit
+from app.models import Asset, AssetPort, AssetType, Link, MapLayer, Pit, Site
 from app.schemas.gis import (
     AssetBriefOut,
     AssetCreate,
@@ -27,6 +27,8 @@ from app.schemas.gis import (
     PortOut,
     PowerPathNode,
     PowerPathOut,
+    SiteListOut,
+    SiteOut,
     TypeRefOut,
 )
 from app.services import asset_fields
@@ -43,13 +45,53 @@ def now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-# --- карьер и подложка -----------------------------------------------------
+# --- площадка (бывший карьер) и подложка -----------------------------------
 
 def get_pit(db: Session) -> Pit:
-    pit = db.scalar(select(Pit).where(Pit.is_active.is_(True)).order_by(Pit.created_at))
+    """Активная площадка. Имя сохранено: старый код и API вызывают get_pit."""
+    pit = db.scalar(select(Site).where(Site.is_active.is_(True)).order_by(Site.created_at))
     if pit is None:
-        raise ApiError(409, "gis.not_configured", "Карьер не настроен: выполните seed_gis.py")
+        raise ApiError(409, "gis.not_configured", "Площадка не настроена: выполните seed_gis.py")
     return pit
+
+
+#: Новое имя этапа 4: «площадка» вместо «карьера».
+get_site = get_pit
+
+
+def list_sites(db: Session, *, include_inactive: bool = False) -> list[Site]:
+    stmt = select(Site).order_by(Site.created_at, Site.code)
+    if not include_inactive:
+        stmt = stmt.where(Site.is_active.is_(True))
+    return list(db.scalars(stmt).all())
+
+
+def site_out(site: Site) -> SiteOut:
+    return SiteOut(
+        id=site.id,
+        code=site.code,
+        name=site.name,
+        site_type=site.site_type or "quarry",
+        timezone=site.timezone,
+        crs_name=site.crs_name,
+        is_active=site.is_active,
+    )
+
+
+def sites_out(db: Session, *, include_inactive: bool = False) -> SiteListOut:
+    rows = list_sites(db, include_inactive=include_inactive)
+    return SiteListOut(items=[site_out(row) for row in rows], total=len(rows))
+
+
+def update_site(db: Session, site: Site, payload: Any, *, actor_id: uuid.UUID | None = None) -> Site:
+    """Изменить площадку: site_type и прежние поля карьера (админ)."""
+    data = payload.model_dump(exclude_unset=True) if hasattr(payload, "model_dump") else dict(payload)
+    for field in ("name", "site_type", "timezone", "crs_name", "is_active"):
+        if field in data and data[field] is not None:
+            setattr(site, field, data[field])
+    db.commit()
+    db.refresh(site)
+    return site
 
 
 def get_active_layer(db: Session, pit_id: uuid.UUID) -> MapLayer | None:
@@ -194,6 +236,7 @@ def asset_full(asset: Asset, feeders: list[FeederRefOut] | None = None) -> Asset
     return AssetOut(
         id=asset.id,
         pit_id=asset.pit_id,
+        site_id=asset.pit_id,
         code=asset.code,
         name=asset.name,
         type=type_ref(asset.asset_type),

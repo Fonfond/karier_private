@@ -13,6 +13,8 @@ import type { PowerStateUpdate } from '../lib/power'
 import { enqueue } from '../lib/outbox'
 import { syncOutbox } from '../lib/sync'
 import { syncApi } from '../lib/syncApi'
+import { siteTitle, siteTypeLabel, useSite } from '../lib/site'
+import { LINK_KINDS, linkKindColor, linkKindOf, useLinkKindColors } from '../lib/linkKinds'
 
 // Схема нужна реже карты: грузим React Flow отдельным чанком
 const SchemaView = lazy(() =>
@@ -38,6 +40,9 @@ interface PortChoice {
 
 export function MapPage() {
   const { can } = useAuth()
+  const { site } = useSite()
+  // Этап 4: цвета сред связи — те же, что на схеме и в легендах.
+  const { colors: linkColors } = useLinkKindColors()
   const navigate = useNavigate()
   const location = useLocation()
 
@@ -97,9 +102,10 @@ export function MapPage() {
   const [linkMark, setLinkMark] = useState('')
   const [linkLength, setLinkLength] = useState('')
   const [linkType, setLinkType] = useState('cable')
+  const [linkKind, setLinkKind] = useState('cable')
   const [linkMode, setLinkMode] = useState(false)
   const [dragFrom, setDragFrom] = useState<string | null>(null)
-  const [editLink, setEditLink] = useState<{ id: string; type: string; mark: string; no: string; status: string; installed: string; length: string; state: string } | null>(null)
+  const [editLink, setEditLink] = useState<{ id: string; type: string; kind: string; mark: string; no: string; status: string; installed: string; length: string; state: string } | null>(null)
   const [linkSaving, setLinkSaving] = useState(false)
   const [confirmRemoveLink, setConfirmRemoveLink] = useState(false)
 
@@ -334,6 +340,7 @@ export function MapPage() {
         from_port_id: connectFrom.portId,
         to_port_id: connectTo.portId,
         link_type: linkType,
+        link_kind: linkKind,
         cable_mark: linkMark || null,
         length_m: linkLength ? Number(linkLength) : null,
       })
@@ -421,6 +428,7 @@ export function MapPage() {
     setEditLink({
       id,
       type: edge.link_type,
+      kind: linkKindOf(edge),
       mark: edge.cable_mark ?? '',
       no: edge.cable_no ?? '',
       status: edge.cable_status ?? 'in_work',
@@ -436,6 +444,7 @@ export function MapPage() {
     try {
       await gisApi.updateLink(editLink.id, {
         link_type: editLink.type,
+        link_kind: editLink.kind,
         cable_mark: editLink.mark || null,
         cable_no: editLink.no || null,
         cable_status: editLink.status,
@@ -797,6 +806,7 @@ export function MapPage() {
             canSwitch={canSwitch}
             assetStates={assetStates}
             onGraphChanged={() => void loadGraph()}
+            mapBounds={layer ? { width: layer.width_m, height: layer.height_m } : null}
           />
         </Suspense>
       ) : (
@@ -857,6 +867,13 @@ export function MapPage() {
 
           <span className="rounded-full border border-line bg-bg/85 px-3 py-1.5 text-[12px] text-ink2 backdrop-blur">
             {view === 'map' ? `${filtered.length} из ${assets.length}` : `${graph?.nodes.length ?? 0} узлов`}
+          </span>
+          <span
+            data-testid="map-site-caption"
+            className="rounded-full border border-line bg-bg/85 px-3 py-1.5 text-[12px] text-ink2 backdrop-blur"
+            title="Площадка из API: название и тип"
+          >
+            {siteTypeLabel(site?.site_type)} · <span className="text-ink">{siteTitle(site)}</span>
           </span>
         </div>
 
@@ -933,12 +950,23 @@ export function MapPage() {
             <span style={{ color: POWER_COLOR.on }}>●</span> под напряжением ·{' '}
             <span style={{ color: POWER_COLOR.off }}>●</span> обесточено · ⏚ заземлено
           </div>
+          <div className="mt-2 border-t border-line pt-1.5 text-ink3">Связи по среде</div>
+          {LINK_KINDS.map((item) => (
+            <div key={item.value} className="flex items-center gap-2 py-0.5 text-ink2">
+              <span style={{ color: linkKindColor(item.value, linkColors) }}>━━</span>
+              {item.label}
+            </div>
+          ))}
         </div>
       ) : (
         <div className="pointer-events-none absolute bottom-4 left-3 z-[1000] hidden rounded-xl border border-line bg-bg/85 p-3 text-[11px] backdrop-blur sm:block">
           <div className="mb-1.5 text-ink3">Обозначения</div>
-          <div className="text-ink2"><span style={{ color: POWER_COLOR.on }}>━━</span> красная сплошная — под напряжением</div>
-          <div className="text-ink2"><span style={{ color: POWER_COLOR.off }}>┅┅</span> зелёная пунктирная — отключено / без питания</div>
+          {LINK_KINDS.map((item) => (
+            <div key={item.value} className="text-ink2">
+              <span style={{ color: linkKindColor(item.value, linkColors) }}>━━</span> {item.label}
+            </div>
+          ))}
+          <div className="mt-1 text-ink2">пунктир — связь разомкнута / отключена</div>
           <div className="text-ink2">
             <span style={{ color: POWER_COLOR.on }}>⚡</span> ячейка включена - под напряжением ·{' '}
             <span style={{ color: POWER_COLOR.off }}>○</span> отключена/заземлена - обесточено
@@ -946,6 +974,7 @@ export function MapPage() {
           <div className="text-ink2"><span className="tracking-[2px]">···</span> точки — перемычка между ячейками</div>
           <div className="text-ink2">→ направление «выход → вход» · ⏚ заземлено</div>
           <div className="text-ink2">фидер — линия от источника к приёмнику</div>
+          <div className="text-ink3">цвет связи настраивается в «Типах» → «Цвета связей»</div>
         </div>
       )}
 
@@ -969,6 +998,16 @@ export function MapPage() {
               <option value="overhead">Воздушная линия</option>
               <option value="busbar">Шина</option>
               <option value="jumper">Перемычка</option>
+            </select>
+          </label>
+          <label className="mb-2 block text-[11px] text-ink3">
+            Среда связи (цвет на карте и схеме)
+            <select className="input mt-1 h-8" value={editLink.kind} onChange={(e) => setEditLink({ ...editLink, kind: e.target.value })}>
+              {LINK_KINDS.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
             </select>
           </label>
           <div className="mb-2 grid grid-cols-2 gap-2">
@@ -1269,6 +1308,16 @@ export function MapPage() {
               <option value="overhead">Воздушная линия</option>
               <option value="busbar">Шина</option>
               <option value="jumper">Перемычка</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className="label">Среда связи (цвет на карте и схеме)</span>
+            <select className="input" value={linkKind} onChange={(e) => setLinkKind(e.target.value)}>
+              {LINK_KINDS.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
             </select>
           </label>
           <div className="grid grid-cols-2 gap-3">

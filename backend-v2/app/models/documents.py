@@ -34,7 +34,7 @@ class Document(Base):
     )
 
     id = Column(Uuid, primary_key=True, default=uuid.uuid4)
-    pit_id = Column(Uuid, ForeignKey("gis.pits.id", ondelete="CASCADE"), nullable=False)
+    pit_id = Column(Uuid, ForeignKey("gis.sites.id", ondelete="CASCADE"), nullable=False)
     asset_id = Column(Uuid, ForeignKey("gis.assets.id", ondelete="CASCADE"), nullable=False)
 
     doc_type = Column(String(16), nullable=False, default="other")

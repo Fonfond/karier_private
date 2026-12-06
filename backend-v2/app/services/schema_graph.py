@@ -96,6 +96,7 @@ def build_graph_out(db: Session, pit: Pit) -> TopologyGraphOut:
             to_asset_id=item["to_asset_id"],
             label=links_service.link_label(item["link"]),
             link_type=item["link"].link_type,
+            link_kind=item["link"].link_kind or "cable",
             state=item["link"].state,
             feed_role=item["link"].feed_role,
             cable_mark=item["link"].cable_mark,

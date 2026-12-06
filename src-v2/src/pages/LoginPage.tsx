@@ -47,7 +47,7 @@ export function LoginPage() {
           <div className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-accent/15 text-2xl">
             ⚡
           </div>
-          <h1 className="text-[22px] font-semibold">Карьер · Электроснабжение</h1>
+          <h1 className="text-[22px] font-semibold">Электроснабжение</h1>
           <p className="mt-1 text-[13px] text-ink2">
             Вход по табельному номеру. Доступ только для сотрудников участка.
           </p>

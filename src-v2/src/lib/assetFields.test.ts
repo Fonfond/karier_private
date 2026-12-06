@@ -1,5 +1,5 @@
 /**
- * Тесты динамической формы создания объекта (этап 1 модели «Карьер»).
+ * Тесты динамической формы создания объекта (этап 1 модели оборудования).
  *
  * Фикстуры взяты из реальных ответов API:
  *  - поля типа `cable` — `GET /api/asset-types?with_fields=1` на `karier_test_db`
@@ -132,7 +132,7 @@ const CABLE = makeType({
 const PROD_TYPES: AssetType[] = [
   makeType({
     code: 'ps_35',
-    name: 'ПС 35-6 кВ Карьер',
+    name: 'ПС 35-6 кВ «Северная»',
     equipment_class: 'distribution',
     group_code: 'distribution',
   }),

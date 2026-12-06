@@ -96,17 +96,27 @@ def create_link(
     to_port_id: uuid.UUID,
     cable_mark: str | None = None,
     link_type: str = "cable",
+    link_kind: str | None = None,
 ) -> dict[str, Any]:
     """Создать связь с проверкой OUT→IN, напряжения и дубликатов (как в API)."""
     ensure_agent_role(actor)
     if link_type not in ("cable", "overhead", "busbar", "jumper", "internal"):
         raise ApiError(422, "mcp.bad_link_type", "Недопустимый тип связи")
+    if link_kind is not None and link_kind not in (
+        "cable",
+        "pipe",
+        "air",
+        "signal",
+        "other",
+    ):
+        raise ApiError(422, "mcp.bad_link_kind", "Недопустимый вид связи")
 
     pit = gis.get_pit(db)
     payload = LinkCreate(
         from_port_id=from_port_id,
         to_port_id=to_port_id,
         link_type=link_type,  # type: ignore[arg-type]
+        link_kind=link_kind,  # type: ignore[arg-type]
         cable_mark=cable_mark,
     )
     created = links_service.create_link(db, pit.id, payload, actor=actor)
@@ -119,6 +129,7 @@ def create_link(
         "from_port": created.from_port.code,
         "to_port": created.to_port.code,
         "link_type": created.link_type,
+        "link_kind": created.link_kind,
         "state": created.state,
         "cable_mark": created.cable_mark,
         "length_m": created.length_m,

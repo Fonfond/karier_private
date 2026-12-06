@@ -25,6 +25,37 @@ EquipmentClass = Literal[
 CellKind = Literal["in", "out", "sectional"]
 CableLifecycleStatus = Literal["installed", "reserve", "repair"]
 FieldDataType = Literal["number", "integer", "text", "boolean", "date", "select"]
+#: Тип площадки этапа 4 (``gis.sites.site_type``).
+SiteKind = Literal["quarry", "plant", "shop", "substation", "other"]
+#: Универсальный вид связи этапа 4 (``gis.links.link_kind``).
+LinkKind = Literal["cable", "pipe", "air", "signal", "other"]
+
+
+class SiteOut(BaseModel):
+    """Площадка вместо карьера: тип площадки и прежние поля карьера."""
+
+    id: uuid.UUID
+    code: str
+    name: str
+    site_type: SiteKind = "quarry"
+    timezone: str
+    crs_name: str
+    is_active: bool
+
+
+class SiteListOut(BaseModel):
+    items: list[SiteOut]
+    total: int
+
+
+class SiteUpdate(BaseModel):
+    """Правка площадки (админ): тип площадки и прежние поля карьера."""
+
+    name: str | None = Field(default=None, min_length=2, max_length=128)
+    site_type: SiteKind | None = None
+    timezone: str | None = Field(default=None, max_length=64)
+    crs_name: str | None = Field(default=None, max_length=64)
+    is_active: bool | None = None
 
 
 class PortOut(BaseModel):
@@ -65,6 +96,8 @@ class FeederRefOut(BaseModel):
 class AssetOut(BaseModel):
     id: uuid.UUID
     pit_id: uuid.UUID
+    #: алиас pit_id для универсальных площадок этапа 4 (значение то же)
+    site_id: uuid.UUID | None = None
     code: str
     name: str
     type: TypeRefOut
@@ -441,6 +474,9 @@ class LinkCreate(BaseModel):
     from_port_id: uuid.UUID
     to_port_id: uuid.UUID
     link_type: Literal["cable", "overhead", "busbar", "jumper", "internal"] = "cable"
+    #: этап 4: универсальный вид связи. Не задан — выводится из link_type
+    #: (cable/jumper/busbar/overhead → cable, остальное → other).
+    link_kind: LinkKind | None = None
     feed_role: Literal["main", "reserve", "backup"] = "main"
     state: Literal["connected", "open", "grounded"] = "connected"
     line_id: uuid.UUID | None = None
@@ -458,6 +494,7 @@ class LinkCreate(BaseModel):
 
 class LinkUpdate(BaseModel):
     link_type: Literal["cable", "overhead", "busbar", "jumper", "internal"] | None = None
+    link_kind: LinkKind | None = None
     feed_role: Literal["main", "reserve", "backup"] | None = None
     state: Literal["connected", "open", "grounded"] | None = None
     line_id: uuid.UUID | None = None
@@ -480,6 +517,8 @@ class LinkOut(BaseModel):
     from_port: PortRefOut
     to_port: PortRefOut
     link_type: str
+    #: этап 4: универсальный вид связи (cable|pipe|air|signal|other)
+    link_kind: str = "cable"
     feed_role: str
     state: str
     cable_mark: str | None = None
@@ -549,6 +588,8 @@ class GraphEdgeOut(BaseModel):
     to_asset_id: uuid.UUID
     label: str
     link_type: str
+    #: этап 4: универсальный вид связи для окраски/фильтрации на схеме
+    link_kind: str = "cable"
     state: str
     feed_role: str
     cable_mark: str | None = None

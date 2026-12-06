@@ -27,20 +27,38 @@ from app.models.base import Base, TimestampMixin
 SCHEMA = "gis"
 
 
-class Pit(Base, TimestampMixin):
-    """Карьер. В Спринте 2 один, но модель готова к нескольким."""
+#: Типы площадок (этап 4): карьер — лишь один из вариантов. Значение по
+#: умолчанию ``quarry`` сохраняет поведение старых данных и API.
+SITE_TYPES = ("quarry", "plant", "shop", "substation", "other")
 
-    __tablename__ = "pits"
+
+class Site(Base, TimestampMixin):
+    """Площадка (карьер, завод, цех, подстанция…). В Спринте 2 одна.
+
+    Таблица физически переименована из ``gis.pits`` в ``gis.sites`` (миграция
+    0018), но ``gis.pits`` остаётся представлением для обратной совместимости.
+    Класс ``Site`` — новая модель; ``Pit = Site`` ниже сохраняет старый импорт.
+    """
+
+    __tablename__ = "sites"
     __table_args__ = (UniqueConstraint("code", name="uq_pits_code"), {"schema": SCHEMA})
 
     id = Column(Uuid, primary_key=True, default=uuid.uuid4)
     code = Column(String(32), nullable=False)
     name = Column(String(128), nullable=False)
+    #: quarry | plant | shop | substation | other (CHECK ck_sites_type)
+    site_type = Column(
+        String(24), nullable=False, default="quarry", server_default="quarry"
+    )
     timezone = Column(String(64), nullable=False, default="Asia/Irkutsk")
     crs_name = Column(String(64), nullable=False, default="Локальная СК карьера, м")
     is_active = Column(Boolean, nullable=False, default=True)
     # настройки рамки и штампа однолинейной схемы
     schema_frame = Column(JSONB, nullable=False, default=dict)
+
+
+#: Обратная совместимость: старый код импортирует ``Pit`` и пишет ``pit_id``.
+Pit = Site
 
 
 class MapLayer(Base, TimestampMixin):
@@ -53,7 +71,7 @@ class MapLayer(Base, TimestampMixin):
     )
 
     id = Column(Uuid, primary_key=True, default=uuid.uuid4)
-    pit_id = Column(Uuid, ForeignKey(f"{SCHEMA}.pits.id", ondelete="CASCADE"), nullable=False)
+    pit_id = Column(Uuid, ForeignKey(f"{SCHEMA}.sites.id", ondelete="CASCADE"), nullable=False)
     name = Column(String(128), nullable=False)
     kind = Column(String(16), nullable=False, default="raster")
 
@@ -244,7 +262,7 @@ class Asset(Base, TimestampMixin):
     )
 
     id = Column(Uuid, primary_key=True, default=uuid.uuid4)
-    pit_id = Column(Uuid, ForeignKey(f"{SCHEMA}.pits.id", ondelete="CASCADE"), nullable=False)
+    pit_id = Column(Uuid, ForeignKey(f"{SCHEMA}.sites.id", ondelete="CASCADE"), nullable=False)
     asset_type_id = Column(
         Uuid, ForeignKey(f"{SCHEMA}.asset_types.id", ondelete="RESTRICT"), nullable=False
     )
@@ -354,6 +372,83 @@ class SchemaBlock(Base):
     asset_type = relationship("AssetType")
 
 
+#: Виды контейнерных шаблонов (этап 4): библиотечный блок схемы или состав
+#: комплектного оборудования (БКРУ/ПС/КТП).
+CONTAINER_TEMPLATE_KINDS = ("schema_block", "equipment")
+
+
+class ContainerTemplate(Base, TimestampMixin):
+    """Универсальный контейнерный шаблон: блок схемы или состав оборудования.
+
+    Новый источник правды для ``GET /api/schema/blocks`` (старая форма ответа
+    сохраняется) и для CRUD ``/api/container-templates``. ``template_json``
+    понимает два формата:
+
+    * блок схемы (``kind='schema_block'``) — ``{"nodes": [...], "links": [...],
+      "external_ports": [...]}``, как ``gis.schema_blocks.template_json``;
+    * состав оборудования (``kind='equipment'``) — v2-список секций из
+      ``asset_types.composite_template`` (``{"version": 2, "sections": …}``).
+
+    ``gis.schema_blocks`` остаётся как историческая таблица: миграция 0018 и
+    ``sync_legacy_blocks()`` переносят её строки сюда, старые запросы не ломаются.
+    """
+
+    __tablename__ = "container_templates"
+    __table_args__ = (
+        UniqueConstraint("code", name="uq_container_templates_code"),
+        CheckConstraint(
+            "kind in ('schema_block','equipment')",
+            name="ck_container_templates_kind",
+        ),
+        CheckConstraint(
+            "block_type is null or block_type in ('composite','simple')",
+            name="ck_container_templates_block_type",
+        ),
+        Index("ix_container_templates_kind", "kind", "sort"),
+        {
+            "schema": SCHEMA,
+            "comment": (
+                "Универсальный контейнерный шаблон: блок схемы или состав "
+                "комплектного оборудования (этап 4)"
+            ),
+        },
+    )
+
+    id = Column(Uuid, primary_key=True, default=uuid.uuid4)
+    code = Column(String(64), nullable=False)
+    name = Column(String(128), nullable=False)
+    icon = Column(String(16), default="▣")
+    parent_type_id = Column(
+        Uuid, ForeignKey(f"{SCHEMA}.asset_types.id", ondelete="SET NULL")
+    )
+    template_json = Column(JSONB, nullable=False, default=dict)
+    is_active = Column(Boolean, nullable=False, default=True)
+    sort = Column(Integer, nullable=False, default=100)
+    kind = Column(
+        String(24), nullable=False, default="equipment", server_default="equipment"
+    )
+    #: legacy-поле библиотеки блоков: composite (ПС/БКРУ/КТП) или simple (символ)
+    block_type = Column(String(16))
+    description = Column(Text)
+
+    parent_type = relationship("AssetType")
+
+    @property
+    def asset_type(self) -> "AssetType | None":
+        """Старое имя связи: код библиотеки блоков обращается к ``block.asset_type``."""
+        return self.parent_type
+
+    @property
+    def sort_order(self) -> int:
+        """Старое имя колонки ``sort_order`` (``gis.schema_blocks``)."""
+        return self.sort or 100
+
+    @property
+    def asset_type_id(self) -> uuid.UUID | None:
+        """Старое имя FK ``asset_type_id`` (``gis.schema_blocks``)."""
+        return self.parent_type_id
+
+
 class SchemaSnapshot(Base, TimestampMixin):
     """Снимок однолинейной схемы: состояние топологии на дату.
 
@@ -370,7 +465,7 @@ class SchemaSnapshot(Base, TimestampMixin):
     )
 
     id = Column(Uuid, primary_key=True, default=uuid.uuid4)
-    pit_id = Column(Uuid, ForeignKey(f"{SCHEMA}.pits.id", ondelete="CASCADE"), nullable=False)
+    pit_id = Column(Uuid, ForeignKey(f"{SCHEMA}.sites.id", ondelete="CASCADE"), nullable=False)
     title = Column(String(160), nullable=False)
     comment = Column(Text)
     status = Column(String(16), nullable=False, default="draft", server_default="draft")

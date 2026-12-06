@@ -18,6 +18,7 @@ import { CablesPage } from './pages/CablesPage'
 import { RegistryPage } from './pages/RegistryPage'
 import { SyncPage } from './pages/SyncPage'
 import { TypesPage } from './pages/TypesPage'
+import { SiteProvider } from './lib/site'
 
 export default function App() {
   const { user } = useAuth()
@@ -31,7 +32,9 @@ export default function App() {
       <Route
         element={
           <RequireAuth>
-            <AppShell />
+            <SiteProvider>
+              <AppShell />
+            </SiteProvider>
           </RequireAuth>
         }
       >
