@@ -22,9 +22,13 @@ from __future__ import annotations
 
 import sys
 
+from sqlalchemy import inspect
+
 from app.db.session import SessionLocal
 from app.services import asset_fields
+from app.services import container_templates as container_service
 from app.services import equipment_templates
+from app.services import schema_blocks as blocks_service
 
 
 def apply() -> dict[str, int]:
@@ -34,6 +38,19 @@ def apply() -> dict[str, int]:
         # Этап 2: шаблоны БКРУ/ПС/КТП и тип «Разъединитель» — идемпотентно и
         # только для типов без v2-шаблона (правки админа не перезаписываются).
         counts.update(equipment_templates.seed_type_templates(db))
+        # Этап 4: gis.container_templates — источник правды для библиотеки
+        # блоков и составов. На базе после демо-дампа таблица может быть пустой
+        # (миграция 0018 шла до появления типов) — добираем идемпотентно.
+        # Без миграции 0018 таблицы нет: работаем как раньше, без падения сида.
+        if inspect(db.get_bind()).has_table("container_templates", schema="gis"):
+            counts["legacy_blocks_synced"] = blocks_service.sync_legacy_blocks(db)
+            created = container_service.seed_builtin_equipment_templates(db)
+            counts["container_templates_created"] = int(created["templates_created"])
+            counts["container_templates_existing"] = int(created["templates_existing"])
+        else:
+            counts["legacy_blocks_synced"] = 0
+            counts["container_templates_created"] = 0
+            counts["container_templates_existing"] = 0
         db.commit()
         return counts
     finally:
@@ -64,6 +81,12 @@ def main() -> int:
     )
     print(f"  шаблонов БКРУ/ПС/КТП     : {counts.get('templates', 0)}")
     print(f"  тип «Разъединитель»      : {counts.get('disconnector_type', 0)}")
+    print(f"  блоков в container       : {counts.get('legacy_blocks_synced', 0)}")
+    print(
+        "  составов в container     : "
+        f"создано {counts.get('container_templates_created', 0)}, "
+        f"уже было {counts.get('container_templates_existing', 0)}"
+    )
     return 0
 
 

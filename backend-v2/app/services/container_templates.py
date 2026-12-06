@@ -371,6 +371,70 @@ def get_template_any(db: Session, template_id: uuid.UUID) -> ContainerTemplate:
     return row
 
 
+# --- идемпотентный сидинг встроенных шаблонов --------------------------------
+
+
+def seed_builtin_equipment_templates(db: Session) -> dict[str, Any]:
+    """Добрать в ``gis.container_templates`` составы БКРУ/ПС/КТП для типов.
+
+    Зачем: миграция 0018 создаёт встроенные шаблоны только для типов, которые
+    уже есть на момент ``alembic upgrade``. На чистой БД (CI: migrations → seeds)
+    ``asset_types`` появляются позже, поэтому миграция вставляет 0 шаблонов.
+    Эта функция вызывается из seed-скриптов после создания типов и блоков.
+
+    Идемпотентность и безопасность правок админа:
+    * шаблон добавляется только если код ещё не занят — существующая запись
+      (встроенная или кастомная) не перезаписывается и не оживляется;
+    * содержимое — канонические v2-составы ``equipment_templates.builtin_template``
+      (БКРУ ровно 6 ячеек, ПС 17 на секцию, КТП 0 + вводной разъединитель).
+    """
+    rows = list(
+        db.scalars(
+            select(AssetType)
+            .where(AssetType.is_active.is_(True))
+            .order_by(AssetType.sort_order, AssetType.code)
+        ).all()
+    )
+    existing_codes = set(db.scalars(select(ContainerTemplate.code)).all())
+    created: list[str] = []
+    skipped: list[str] = []
+    for asset_type in rows:
+        profile = templates.profile_for_type(
+            asset_type.code, asset_type.name, asset_type.equipment_class
+        )
+        if profile is None:
+            continue
+        code = (asset_type.code or "").strip().lower()
+        if not code:
+            continue
+        if code in existing_codes:
+            skipped.append(code)
+            continue
+        db.add(
+            ContainerTemplate(
+                id=uuid.uuid4(),
+                code=code[:64],
+                name=str(asset_type.name)[:128],
+                icon=asset_type.icon or "▣",
+                parent_type_id=asset_type.id,
+                template_json=templates.builtin_template(profile),
+                is_active=True,
+                sort=50,
+                kind="equipment",
+                block_type="composite",
+            )
+        )
+        existing_codes.add(code)
+        created.append(code)
+    if created:
+        db.commit()
+    return {
+        "templates_created": len(created),
+        "templates_existing": len(skipped),
+        "templates_created_codes": ",".join(created),
+    }
+
+
 # --- CRUD -------------------------------------------------------------------
 
 

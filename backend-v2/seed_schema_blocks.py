@@ -15,10 +15,12 @@ from __future__ import annotations
 
 import sys
 
-from sqlalchemy import select
+from sqlalchemy import func, inspect, select
 
 from app.db.session import SessionLocal
-from app.models import AssetType, SchemaBlock
+from app.models import AssetType, ContainerTemplate, SchemaBlock
+from app.services import container_templates as container_service
+from app.services import schema_blocks as blocks_service
 
 
 def node(key, role, label, type_code, x, y, **params):
@@ -288,6 +290,16 @@ SIMPLE_BLOCKS = [
      ports(("OUT-1", "6 кВ", "out", 6))),
     ("load_04", "Нагрузка 0.4 кВ", "dmp", "load", "Нагрузка 0.4 кВ", "🔌",
      ports(("IN-1", "0.4 кВ", "in", 0.4))),
+    # Демо-библиотека (17 шаблонов, как в эталонном демо-дампе): символы,
+    # которые уже используются в тестах/схеме, но раньше жили только в дампе.
+    ("ekg", "ЭКГ", "dmp", "load", "ЭКГ", "⛏",
+     ports(("IN-1", "6 кВ", "in", 6))),
+    ("pktp", "ПКТП 6/0.4 кВ", "ktp", "load", "ПКТП 6/0.4 кВ", "🔻",
+     ports(("IN-1", "6 кВ", "in", 6))),
+    ("pktp_04", "ПКТП 0.4 кВ", "ktp", "load", "ПКТП 0.4 кВ", "🔻",
+     ports(("IN-1", "0.4 кВ", "in", 0.4))),
+    ("yakno", "ЯКНО-6 (ячейка)", "cell", "outgoing", "ЯКНО-6", "▭",
+     ports(("IN-1", "ЯКНО-6", "in", 6), ("OUT-1", "ЯКНО-6", "out", 6))),
 ]
 
 BLOCKS = [
@@ -333,6 +345,7 @@ def main() -> int:
                 "yakno1": {"qs": "QS", "qf": "QF 630A", "qf_setting_a": 160, "ct": "ТТ 300/5", "zn": "ЗН"},
                 "rlnd": {"qs": "QS", "zn": "ЗН"},
                 "source_35": {"voltage_kv": 35},
+                "ekg": {"power_kw": 1500},
             }
             if code in simple_params:
                 template_node["params"] = simple_params[code]
@@ -350,8 +363,30 @@ def main() -> int:
             )
 
         db.commit()
+        # Этап 4: библиотека и container_templates — один источник правды.
+        # На чистой БД миграция 0018 не успевает создать встроенные составы
+        # (типов ещё нет), поэтому синхронизируем после сида типов и блоков.
         total = db.query(SchemaBlock).count()
-        print(f"Библиотека блоков готова: {total} шаблонов")
+        if inspect(db.get_bind()).has_table("container_templates", schema="gis"):
+            blocks_created = blocks_service.sync_legacy_blocks(db)
+            equipment = container_service.seed_builtin_equipment_templates(db)
+            container_total = db.scalar(
+                select(func.count()).select_from(ContainerTemplate)
+            ) or 0
+            print(f"Библиотека блоков готова: {total} шаблонов")
+            print(
+                "Контейнерные шаблоны: "
+                f"перенесено блоков {blocks_created}, "
+                f"встроенных составов создано {equipment['templates_created']} "
+                f"({equipment['templates_created_codes'] or '—'}), "
+                f"уже было {equipment['templates_existing']}, всего {container_total}"
+            )
+        else:
+            print(f"Библиотека блоков готова: {total} шаблонов")
+            print(
+                "! gis.container_templates нет — выполните `alembic upgrade head`, "
+                "затем повторите `python seed_schema_blocks.py`"
+            )
         return 0
     finally:
         db.close()
