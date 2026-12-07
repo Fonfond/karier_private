@@ -76,7 +76,7 @@ def test_admin_can_create_and_block_employee(client, admin_headers):
     created = client.post(
         "/api/employees",
         headers=admin_headers,
-        json={"tab_no": tab_no, "full_name": "Тестов Тест Тестович", "role": "operator"},
+        json={"tab_no": tab_no, "full_name": "Тестовый Сотрудник", "role": "operator"},
     )
     assert created.status_code == 201, created.text
     employee_id = created.json()["id"]

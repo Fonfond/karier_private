@@ -77,6 +77,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r backend-v2/requirements.txt
 
+      - name: Проверка демо-данных (без вымышленных ФИО)
+        run: python backend-v2/scripts/check_demo_data.py
+
       - name: Создать karier_test_db
         env:
           PGPASSWORD: ci-password

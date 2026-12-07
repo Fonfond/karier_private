@@ -123,7 +123,7 @@ docker compose ps          # все healthy
 | `GET http://127.0.0.1:8080/` | 200, 1059 B (`id="root"`) |
 | `GET /api/health/live` | 200 `{"status":"ok"}` |
 | `GET /api/health/ready` | 200 `{"status":"ok","service":"karier-api","version":"0.1.0","database":"ok"}` |
-| `POST /api/auth/login` (000001/admin) | 200, выдан access-token (321 символ), пользователь `Администраторов Админ Админович`, роль `admin` |
+| `POST /api/auth/login` (000001/admin) | 200, выдан access-token (321 символ), пользователь `Иванов Иван Иванович`, роль `admin` |
 | UI-вход через форму | `/login` → `/`, session-hint `karier-session=1` |
 
 Замечание среды: Docker Desktop был выключен; службу `com.docker.service` поднять без

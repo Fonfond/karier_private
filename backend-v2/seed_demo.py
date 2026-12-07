@@ -26,7 +26,7 @@ from app.services import moves as moves_service
 from app.services.storage import storage
 
 DEMO_TAG = "ДЕМО: "
-WATERMARK_AUTHOR = "Администраторов Админ Админович · таб. 000001"
+WATERMARK_AUTHOR = "Иванов Иван Иванович · таб. 000001"
 
 
 def demo_photo(code: str, coords: str, caption: str) -> bytes:

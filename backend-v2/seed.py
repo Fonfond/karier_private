@@ -183,7 +183,7 @@ def main() -> int:
         admin = ensure_employee(
             db,
             tab_no="000001",
-            full_name="Администраторов Админ Админович",
+            full_name="Иванов Иван Иванович",
             role=roles["admin"],
             password="admin",
             must_change=True,
