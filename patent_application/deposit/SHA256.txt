@@ -1,0 +1,2 @@
+bd55575a9eb3a3c0cc45ea30a90d704a9a893b292c3ec85f29f2f70fc368e37e  Karier_GIS_source.zip
+# files=229 source_bytes=3327802 archive_bytes=1783717
