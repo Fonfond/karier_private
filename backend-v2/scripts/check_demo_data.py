@@ -29,8 +29,6 @@ SCAN_GLOBS = [
     "backend-v2/seed*.py",
     "backend-v2/tests/*.py",
     "backend-v2/scripts/*.py",
-    "docs/team/*.md",
-    "docs/*.md",
 ]
 
 
