@@ -1,0 +1,120 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Стек: запуск (PostgreSQL + API + Vite)",
+      "type": "shell",
+      "command": "powershell",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\karier\\.local\\stack.ps1", "start"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Стек: статус",
+      "type": "shell",
+      "command": "powershell",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\karier\\.local\\stack.ps1", "status"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Стек: остановить",
+      "type": "shell",
+      "command": "powershell",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\karier\\.local\\stack.ps1", "stop"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Стек: перезапустить",
+      "type": "shell",
+      "command": "powershell",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\karier\\.local\\stack.ps1", "restart"],
+      "problemMatcher": []
+    },
+    {
+      "label": "БД: PostgreSQL старт (локальный порт 5432)",
+      "type": "shell",
+      "command": "C:\\karier\\.local\\pg18\\vendor\\pgsql\\bin\\pg_ctl.exe",
+      "args": ["-D", "C:\\karier\\.local\\pg18\\data", "-l", "C:\\karier\\.local\\logs\\pg.log", "start"],
+      "problemMatcher": []
+    },
+    {
+      "label": "БД: PostgreSQL стоп",
+      "type": "shell",
+      "command": "C:\\karier\\.local\\pg18\\vendor\\pgsql\\bin\\pg_ctl.exe",
+      "args": ["-D", "C:\\karier\\.local\\pg18\\data", "-m", "fast", "stop"],
+      "problemMatcher": []
+    },
+    {
+      "label": "API: uvicorn 8001 (без отладчика)",
+      "type": "shell",
+      "command": "${workspaceFolder}\\backend-v2\\venv\\Scripts\\python.exe",
+      "args": ["-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8001", "--reload"],
+      "options": { "cwd": "${workspaceFolder}/backend-v2" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Frontend: Vite dev",
+      "type": "shell",
+      "command": "npm",
+      "args": ["run", "dev"],
+      "options": { "cwd": "${workspaceFolder}/src-v2" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Тесты: backend pytest",
+      "type": "shell",
+      "command": "${workspaceFolder}\\backend-v2\\venv\\Scripts\\python.exe",
+      "args": ["-m", "pytest", "-q"],
+      "options": { "cwd": "${workspaceFolder}/backend-v2" },
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Тесты: frontend vitest",
+      "type": "shell",
+      "command": "npm",
+      "args": ["run", "test"],
+      "options": { "cwd": "${workspaceFolder}/src-v2" },
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Проверки: frontend CI (typecheck + build + test)",
+      "type": "shell",
+      "command": "npm",
+      "args": ["run", "ci"],
+      "options": { "cwd": "${workspaceFolder}/src-v2" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Проверка: демо-данные (без вымышленных ФИО)",
+      "type": "shell",
+      "command": "${workspaceFolder}\\backend-v2\\venv\\Scripts\\python.exe",
+      "args": ["scripts\\check_demo_data.py"],
+      "options": { "cwd": "${workspaceFolder}/backend-v2" },
+      "problemMatcher": []
+    },
+    {
+      "label": "БД: пересобрать тестовую (test-db-reset)",
+      "type": "shell",
+      "command": "C:\\karier\\test-db-reset.cmd",
+      "options": { "cwd": "C:\\karier" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Docker: собрать и поднять",
+      "type": "shell",
+      "command": "docker",
+      "args": ["compose", "up", "-d", "--build"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Docker: остановить",
+      "type": "shell",
+      "command": "docker",
+      "args": ["compose", "down"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    }
+  ]
+}

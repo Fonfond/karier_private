@@ -35,7 +35,13 @@ backend-v2/tests/.env.test
 backend-v2/scripts/smoke-result.txt
 
 # Редакторы и ОС
-.vscode/
+# Конфигурацию VS Code держим в репозитории (общие задачи/отладка),
+# локальные переопределения и чужие настройки — нет.
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
 .idea/
 .DS_Store
 Thumbs.db
